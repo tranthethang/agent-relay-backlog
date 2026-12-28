@@ -1,0 +1,94 @@
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+let dir: string;
+let marker: string;
+let env: NodeJS.ProcessEnv;
+const children: ChildProcess[] = [];
+const blockers: Server[] = [];
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "atry-cli-"));
+  marker = join(dir, "opened");
+  // Fake openers record that the CLI tried to open a browser.
+  for (const name of ["open", "xdg-open"]) {
+    await writeFile(join(dir, name), `#!/bin/sh\necho "$1" > "${marker}"\n`);
+    await chmod(join(dir, name), 0o755);
+  }
+  env = { ...process.env, HOME: dir, PATH: `${dir}${delimiter}${process.env.PATH}` };
+});
+
+afterEach(async () => {
+  for (const child of children.splice(0)) child.kill();
+  for (const server of blockers.splice(0)) server.close();
+  await rm(dir, { recursive: true, force: true });
+});
+
+function start(args: string[]): Promise<string> {
+  const child = spawn(process.execPath, [CLI, ...args], { env });
+  children.push(child);
+  return new Promise((done, fail) => {
+    child.stdout.on("data", (chunk) => {
+      const url = /http:\/\/\S+/.exec(String(chunk))?.[0];
+      if (url) done(url);
+    });
+    child.on("exit", (code) => fail(new Error(`exit ${code}`)));
+  });
+}
+
+/** Occupy a port. A port that is already busy stays busy. */
+function occupy(port: number): Promise<number> {
+  const server = createServer();
+  return new Promise((done) => {
+    server.once("error", () => done(port));
+    server.listen(port, "127.0.0.1", () => {
+      blockers.push(server);
+      done((server.address() as { port: number }).port);
+    });
+  });
+}
+
+const run = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8" });
+
+describe("atry-backlog", () => {
+  it("takes a later port when the default port is in use", async () => {
+    await occupy(4747);
+    const url = new URL(await start(["--no-open"]));
+    expect(Number(url.port)).toBeGreaterThan(4747);
+    expect((await fetch(new URL("/api/x", url))).status).toBe(404);
+  });
+
+  it("fails and names the port when --port is in use", async () => {
+    const port = await occupy(0);
+    const result = run(["--port", String(port), "--no-open"]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(String(port));
+  });
+
+  it.each(["0", "65536", "1.5", "abc", ""])("rejects --port %j", (value) => {
+    const result = run([`--port=${value}`, "--no-open"]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("--port must be an integer");
+  });
+
+  it.skipIf(process.platform === "win32")("opens the browser unless --no-open is set", async () => {
+    await start(["--no-open"]);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(existsSync(marker)).toBe(false);
+    await start([]);
+    await expect.poll(() => existsSync(marker)).toBe(true);
+  });
+
+  it("prints help and version", () => {
+    expect(run(["--help"]).stdout).toContain("--no-open");
+    expect(run(["--version"]).stdout.trim()).toBe("0.0.0");
+  });
+});
