@@ -7,6 +7,7 @@ import { RunPage } from "./RunPage.tsx";
 import { RunTable } from "./RunTable.tsx";
 import { useUrl } from "./router.tsx";
 import { SearchPage } from "./SearchPage.tsx";
+import { StatsPage } from "./StatsPage.tsx";
 
 function MissingProject({ project }: { project: ProjectStatus }) {
   useTitle(project.name);
@@ -56,6 +57,7 @@ function ProjectPages({ project }: { project: ProjectStatus }) {
       <BrainstormList {...props} />
     );
   }
+  if (section === "stats" && !name) return <StatsPage {...props} />;
   if (section === "search") {
     return <SearchPage {...props} />;
   }

@@ -161,6 +161,7 @@ export function Header({ section, ...props }: ProjectMenuProps & { section?: str
           <nav aria-label="Project" className="flex gap-1 max-sm:order-last max-sm:w-full">
             {tab(base, "Runs", section === undefined || section === "runs")}
             {tab(`${base}/brainstorms`, "Brainstorms", section === "brainstorms")}
+            {tab(`${base}/stats`, "Stats", section === "stats")}
           </nav>
         )}
         <div className="ml-auto flex items-center gap-1.5">
