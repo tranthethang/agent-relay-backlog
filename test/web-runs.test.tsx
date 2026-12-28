@@ -30,13 +30,17 @@ const HOSTILE = [
 let runs: RunSummary[];
 let overview: string;
 let source: FakeEventSource;
+let streams: number;
 
 class FakeEventSource extends EventTarget {
   constructor() {
     super();
     source = this;
+    streams++;
   }
-  close() {}
+  close() {
+    streams--;
+  }
 }
 
 async function fakeFetch(url: string): Promise<Response> {
@@ -90,6 +94,7 @@ async function fakeFetch(url: string): Promise<Response> {
 beforeEach(() => {
   runs = [summary("beta", { lifecycle: "planned" }), summary("alpha")];
   overview = "Overview text";
+  streams = 0;
   vi.stubGlobal("fetch", fakeFetch);
   vi.stubGlobal("EventSource", FakeEventSource);
   vi.stubGlobal("scrollTo", () => {});
@@ -99,6 +104,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const user = userEvent.setup();
@@ -131,7 +137,35 @@ describe("run table", () => {
   });
 });
 
+describe("live updates", () => {
+  it("holds no stream while hidden, and loads again when shown", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const toggle = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    render(<App />);
+    await link("beta");
+    expect(streams).toBe(1);
+    visibility.mockReturnValue("hidden");
+    await toggle();
+    expect(streams).toBe(0);
+    runs = [summary("gamma"), ...runs];
+    visibility.mockReturnValue("visible");
+    await toggle();
+    expect(streams).toBe(1);
+    await act(async () => void source.dispatchEvent(new Event("open")));
+    await link("gamma");
+  });
+});
+
 describe("detail pages", () => {
+  it("shows the page for a malformed anchor", async () => {
+    history.replaceState(null, "", `/p/p/runs/${summary("alpha").name}#%`);
+    render(<App />);
+    await screen.findByText("Overview text");
+    // An error in an effect removes the page after its first render.
+    await act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+    expect(screen.getByText("Overview text")).toBeTruthy();
+  });
+
   it("shows the run, its problems, and its findings, and updates", async () => {
     render(<App />);
     await user.click(await link("alpha"));

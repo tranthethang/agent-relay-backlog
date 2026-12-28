@@ -56,6 +56,24 @@ describe("ProjectReader", () => {
     ]);
   });
 
+  it("reports an empty JSON file, but not a missing one", async () => {
+    expect((await reader().runs()).runs[0]?.problems).toEqual([]);
+    await writeFile(join(data, RUN, "run.json"), "");
+    const problems = (await reader().runs()).runs[0]?.problems;
+    expect(problems).toMatchObject([{ file: `${RUN}/run.json` }]);
+    expect(problems?.[0]?.reason).toContain("Invalid JSON");
+  });
+
+  it("names the task of an unverified item without an id", async () => {
+    await mkdir(join(data, RUN, "30-self-review"));
+    const item = { task: "T1", claim: "c", status: "open", evidence: "e" };
+    await writeFile(
+      join(data, RUN, "30-self-review", "01.json"),
+      JSON.stringify({ unverified: [item] }),
+    );
+    expect((await reader().run(RUN))?.reviews[0]?.unverified[0]?.id).toBe("T1");
+  });
+
   it("does not use a task id as a path", async () => {
     await writeFile(join(data, RUN, "10-plan", "index.json"), '{"tasks":[{"id":"../../x"}]}');
     expect((await reader().run(RUN))?.planTasks).toEqual([]);

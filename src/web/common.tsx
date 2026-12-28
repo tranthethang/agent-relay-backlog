@@ -58,6 +58,12 @@ export function useAnchor(ready: boolean): void {
   useEffect(() => {
     if (!ready || !hash || done.current === hash) return;
     done.current = hash;
-    document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.();
+    let id: string;
+    try {
+      id = decodeURIComponent(hash.slice(1));
+    } catch {
+      return; // A malformed escape names no section.
+    }
+    document.getElementById(id)?.scrollIntoView?.();
   }, [ready, hash]);
 }

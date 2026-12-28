@@ -41,6 +41,8 @@ export class WatchHub {
   }
 
   async add(projectPath: string, res: ServerResponse): Promise<void> {
+    // The client may have left already. Its "close" event will not fire again.
+    if (res.destroyed) return;
     res.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-store",

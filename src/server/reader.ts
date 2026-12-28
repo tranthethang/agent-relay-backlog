@@ -72,8 +72,8 @@ export class ProjectReader {
     return real;
   }
 
-  /** Content of a file, or "" when it is missing or cannot be read. */
-  async readText(path: string, problems: Problem[]): Promise<string> {
+  /** Content of a file, or undefined when it is missing or cannot be read. */
+  private async read(path: string, problems: Problem[]): Promise<string | undefined> {
     try {
       const real = await this.resolve(path);
       const info = await stat(real);
@@ -82,13 +82,18 @@ export class ProjectReader {
       return await readFile(real, "utf8");
     } catch (error) {
       if (!isMissing(error)) problems.push({ file: path, reason: reason(error) });
-      return "";
+      return undefined;
     }
   }
 
+  /** Content of a file, or "" when it is missing or cannot be read. */
+  async readText(path: string, problems: Problem[]): Promise<string> {
+    return (await this.read(path, problems)) ?? "";
+  }
+
   private async readJson(path: string, problems: Problem[]): Promise<Json | undefined> {
-    const content = await this.readText(path, problems);
-    if (!content) return undefined;
+    const content = await this.read(path, problems);
+    if (content === undefined) return undefined;
     try {
       const value: unknown = JSON.parse(content);
       if (isObject(value)) return value;
@@ -217,7 +222,8 @@ export class ProjectReader {
         ),
         unverified: objects(data?.unverified).map(
           (item): Claim => ({
-            id: text(item.id),
+            // Some older reviews name the task instead of an id.
+            id: text(item.id) || text(item.task),
             claim: text(item.claim),
             status: text(item.status),
             evidence: text(item.evidence),

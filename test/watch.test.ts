@@ -116,6 +116,23 @@ describe("WatchHub", () => {
     await expect.poll(open).toBe(before);
   });
 
+  it("does not keep a client that left before it was added", async () => {
+    const late = createServer((_req, res) => {
+      res.on("close", () => void hub.add(project, res));
+    });
+    await new Promise<void>((done) => late.listen(0, "127.0.0.1", done));
+    const abort = new AbortController();
+    const target = `http://127.0.0.1:${(late.address() as { port: number }).port}`;
+    const pending = fetch(target, { signal: abort.signal }).catch(() => {});
+    const added = new Promise((done) => late.once("request", (_req, res) => res.on("close", done)));
+    await new Promise((done) => late.once("request", done));
+    abort.abort();
+    await Promise.all([pending, added]);
+    await sleep(50);
+    expect(hub.size).toBe(0);
+    late.close();
+  });
+
   it("ends the stream when the project directory is deleted", async () => {
     await mkdir(data);
     const client = await connect();
