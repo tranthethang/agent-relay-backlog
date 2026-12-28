@@ -36,6 +36,7 @@ import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
 import { isActive, LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
 import { formatDate, formatDuration, plural, sentence, withoutTitle } from "./text.ts";
+import { Timeline } from "./Timeline.tsx";
 
 const OVERVIEW = "10-plan/overview.md";
 const planId = (task: RunTask) => `10-plan/${task.id}.md`;
@@ -498,6 +499,7 @@ export function RunPage(props: PageProps & { name: string }) {
       <div className="my-8">
         <RelayTrack run={run} />
       </div>
+      <Timeline run={run} onSelect={show} />
       <div className="grid gap-10 border-t pt-8 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14">
         <Outline run={run} onSelect={show} />
         <div className="grid min-w-0 gap-14">
