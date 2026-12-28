@@ -130,3 +130,19 @@ export interface BrainstormsResponse {
 export interface BrainstormResponse {
   brainstorm: BrainstormDetail;
 }
+
+export interface SearchResult {
+  kind: "run" | "brainstorm";
+  /** Directory name of the run or brainstorm. */
+  name: string;
+  title: string;
+  /** Path inside the run or brainstorm, or "" for a match in the title or slug. */
+  file: string;
+  snippet: string;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  /** True when more results exist than were returned. */
+  truncated: boolean;
+}

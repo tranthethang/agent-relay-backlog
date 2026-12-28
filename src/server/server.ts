@@ -4,6 +4,8 @@ import { extname, join, resolve, sep } from "node:path";
 import { handleProjects } from "./projects-api.ts";
 import { defaultRegistryPath, Registry } from "./registry.ts";
 import { handleRuns } from "./runs-api.ts";
+import { handleSearch } from "./search.ts";
+import { handleEvents, WatchHub } from "./watch.ts";
 
 export const HOST = "127.0.0.1";
 export const DEFAULT_PORT = 4747;
@@ -84,6 +86,7 @@ async function serveStatic(webRoot: string, pathname: string, res: ServerRespons
 
 export function createAppServer(options: ServerOptions): Server {
   const registry = new Registry(options.registryPath ?? defaultRegistryPath());
+  const hub = new WatchHub();
   return createServer((req, res) => {
     const handle = async (): Promise<void> => {
       if (!isLocalRequest(req)) {
@@ -91,10 +94,14 @@ export function createAppServer(options: ServerOptions): Server {
         return;
       }
       // Join by hand so that a path such as "//x" is not read as a host.
-      const { pathname } = new URL(`http://${HOST}${req.url?.startsWith("/") ? req.url : "/"}`);
+      const { pathname, searchParams } = new URL(`http://${HOST}${req.url?.startsWith("/") ? req.url : "/"}`);
       if (pathname === "/api" || pathname.startsWith("/api/")) {
         if (await handleProjects(registry, req, res, pathname)) return;
-        const result = await handleRuns(registry, req.method ?? "GET", pathname);
+        if (await handleEvents(registry, hub, req, res, pathname)) return;
+        const method = req.method ?? "GET";
+        const result =
+          (await handleRuns(registry, method, pathname)) ??
+          (await handleSearch(registry, method, pathname, searchParams.get("q") ?? ""));
         if (result) sendJson(res, result.status, result.body);
         else sendJson(res, 404, { error: "Not found" });
         return;
