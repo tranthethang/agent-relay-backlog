@@ -18,6 +18,8 @@ let projects: ProjectStatus[];
 
 async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response> {
   const id = url.split("/")[3];
+  // The project page loads its runs. These tests have none.
+  if (url.split("/")[4] === "runs") return Response.json({ runs: [], problems: [] });
   const body = init.body ? JSON.parse(init.body as string) : undefined;
   if (init.method === "POST" || init.method === "PATCH") {
     if (!body.path.startsWith("/")) {

@@ -80,3 +80,86 @@ code {
 .error {
   color: var(--error);
 }
+
+nav,
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+nav form {
+  display: flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.badge {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+section,
+.report {
+  border-top: 1px solid var(--line);
+}
+
+.report {
+  border-top-style: dashed;
+}
+
+.markdown {
+  overflow-wrap: anywhere;
+}
+
+.markdown h1 {
+  font-size: 1.2rem;
+}
+
+.markdown h2,
+.markdown h3 {
+  font-size: 1.05rem;
+}
+
+.markdown pre {
+  overflow-x: auto;
+  padding: 0.75rem;
+  background: var(--soft);
+}
+
+.markdown table {
+  width: auto;
+}
+
+.results li {
+  margin-bottom: 0.6rem;
+}

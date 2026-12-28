@@ -30,6 +30,7 @@ export function Link({ to, children }: { to: string; children: ReactNode }) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
     navigate(to);
+    window.scrollTo?.(0, 0);
   };
   return (
     <a href={to} onClick={onClick}>
