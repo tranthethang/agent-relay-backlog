@@ -2,7 +2,7 @@
 
 A local, read-only web viewer for the `.agent-relay` data that
 [agent-relay](https://github.com/tranthethang/agent-relay) writes. It manages several projects and
-shows one at a time: runs, plans, task reports, reviews, brainstorms, and search.
+shows one at a time: runs, plans, task reports, reviews, brainstorms, stats, and search.
 
 ## Install
 
@@ -76,16 +76,47 @@ filters and the sort are in the address, so a link keeps them.
 A run page starts with the same track. Select a stage to go to it. Tasks are collapsed, except the ones
 in progress.
 
+A run page shows these times:
+
+- **Stage time**: the times of the run's stages, added together. Each stage also shows its own time.
+- **Calendar time**: from the first event of the run to the last one.
+- The time of each task. A task over 60 minutes has the words **Over 60 min**. A task in progress counts
+  up and is marked as running.
+
+The **Timeline** draws each stage and task as a bar on one time axis. A wait of more than 30 minutes in
+which no stage or task runs is shortened, and the break shows its real length. Point at a bar, or move
+to it with Tab, to see its start, end, and time. A task bar opens its task.
+
+An open task shows its size: **Planned files**, **Files outside the plan**, and **Time**.
+
+The Tasks section starts with a graph of the task dependencies. An arrow goes from a task to each task
+that depends on it. The graph is hidden when it says no more than the list: with fewer than two tasks,
+with tasks in one straight chain, or without any dependency. It is also hidden when the dependencies
+form a loop.
+
 | Key                  | Action                                                   |
 | -------------------- | -------------------------------------------------------- |
 | `⌘K` or `Ctrl+K`     | Find a run, a brainstorm, or a text, or switch projects. |
 | `/`                  | Go to the text filter of the page.                       |
 
+## Stats
+
+The **Stats** page adds up the runs of one project:
+
+- **Stage time**: the stage times of all runs, added together.
+- **Calendar time**: from the first event of the project to the last one.
+- The count, median, p90, mean, and longest time of a task, of each stage, and of a run. Only finished
+  tasks and stages count.
+- The tasks over 60 minutes, longest first. Each one links to its task.
+- The runs of each month, and the findings of each severity with the number that are open.
+
 ## Limits
 
 - Read-only. It does not approve, close, or edit a run.
 - Local only. It listens on `127.0.0.1` and rejects requests for another host.
-- No memory features: no recall, graph, or context hooks.
+- No memory features: no recall, memory graph, or context hooks.
+- A time is elapsed time, not working time, and can include a pause. A run without `events.jsonl` has
+  no times.
 - One project at a time. There is no view across projects.
 - A file over 2 MB is not shown. Search shows at most 500 results.
 
