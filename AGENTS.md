@@ -1,0 +1,34 @@
+# Agent notes
+
+A read-only web viewer for `.agent-relay` data. The command is `atry-backlog`.
+
+## Layout
+
+- `src/cli.ts`: flags and the browser opener.
+- `src/server/`: `node:http` server, project registry, reader, search, and file watching.
+- `src/shared/types.ts`: API response types, used by the server and the web app.
+- `src/web/`: React app, built with Vite (`vite.config.ts`).
+- `test/`: Vitest tests. Fixtures are in `test/fixtures/agent-relay/`.
+- `scripts/smoke.mjs`: installs the packed tarball and checks it.
+- `scripts/next-version.mjs`: the next release version from git tags.
+- `.github/workflows/`: `ci.yml` and `release.yml`.
+
+## Commands
+
+```sh
+npm run check          # type check
+npm run build          # server into dist/, web app into dist/web/
+npm test               # builds, then runs the tests
+node scripts/smoke.mjs # after a build
+```
+
+## Rules
+
+- Never write to a registered project. The only file the app writes is `~/.agent-relay/projects.json`.
+- Do not call `atry` from the app. Read the files.
+- Listen on `127.0.0.1` only.
+- Do not enable raw HTML in Markdown.
+- Take a project id and a run or brainstorm name from the browser, never a file path to read.
+- Read project files through `src/server/reader.ts`, which keeps every path inside `.agent-relay`.
+- Parse run data leniently. Ignore unknown keys, and report an unreadable file with its reason.
+- Keep libraries that the build bundles in `devDependencies`.
