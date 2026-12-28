@@ -20,6 +20,7 @@ import type {
   RunTiming,
   TaskState,
 } from "../shared/types.ts";
+import type { RunStats } from "./stats.ts";
 import { parseEvents, runTiming } from "./timing.ts";
 
 export const MAX_FILE_SIZE = 2 * 1024 * 1024;
@@ -54,6 +55,17 @@ function openQuestions(value: unknown): OpenQuestion[] {
     a: text(item.a),
     b: text(item.b),
     need: text(item.need),
+  }));
+}
+
+function findings(review: Json | undefined): Finding[] {
+  return objects(review?.findings).map((item) => ({
+    id: text(item.id),
+    severity: text(item.severity),
+    file: text(item.file),
+    line: typeof item.line === "number" ? item.line : null,
+    status: text(item.status),
+    evidence: text(item.evidence),
   }));
 }
 
@@ -218,9 +230,37 @@ export class ProjectReader {
     return { ...summary, timing, overview, planTasks, reviews };
   }
 
-  private async reviews(name: string, kind: Review["kind"], problems: Problem[]) {
+  /** What the project stats need from a run. It reads no Markdown file. */
+  async runStats(name: string): Promise<RunStats> {
+    const { ymd, title, lifecycle, problems } = await this.summary(name);
+    const index = await this.readJson(`${name}/10-plan/index.json`, problems);
+    const found: Finding[] = [];
+    for (const kind of ["self", "cross"] as const) {
+      const { folder, files } = await this.reviewFiles(name, kind, problems);
+      for (const file of files.filter((file) => file.endsWith(".json"))) {
+        found.push(...findings(await this.readJson(`${folder}/${file}`, problems)));
+      }
+    }
+    return {
+      name,
+      ymd,
+      title,
+      lifecycle,
+      timing: await this.timing(name, problems),
+      taskTitles: new Map(objects(index?.tasks).map((task) => [text(task.id), text(task.title)])),
+      findings: found,
+      problems,
+    };
+  }
+
+  private async reviewFiles(name: string, kind: Review["kind"], problems: Problem[]) {
     const folder = `${name}/${kind === "self" ? "30-self-review" : "40-cross-review"}`;
     const files = (await this.list(folder, problems)).filter((file) => REVIEW_FILE.test(file));
+    return { folder, files };
+  }
+
+  private async reviews(name: string, kind: Review["kind"], problems: Problem[]) {
+    const { folder, files } = await this.reviewFiles(name, kind, problems);
     const reviews: Review[] = [];
     for (const round of [...new Set(files.map(stem))]) {
       const data = await this.readJson(`${folder}/${round}.json`, problems);
@@ -230,16 +270,7 @@ export class ProjectReader {
         markdown: await this.readText(`${folder}/${round}.md`, problems),
         tool: text(data?.tool),
         model: text(data?.model),
-        findings: objects(data?.findings).map(
-          (item): Finding => ({
-            id: text(item.id),
-            severity: text(item.severity),
-            file: text(item.file),
-            line: typeof item.line === "number" ? item.line : null,
-            status: text(item.status),
-            evidence: text(item.evidence),
-          }),
-        ),
+        findings: findings(data),
         unverified: objects(data?.unverified).map(
           (item): Claim => ({
             // Some older reviews name the task instead of an id.

@@ -13,9 +13,13 @@ let server: Server;
 let port: number;
 
 /** Send the path as it is. fetch would normalize "..". */
-function get(path: string): Promise<{ status: number; body: any }> {
+function get(
+  path: string,
+  method = "GET",
+  project = "demo",
+): Promise<{ status: number; body: any }> {
   return new Promise((done, fail) => {
-    request({ host: "127.0.0.1", port, path: `/api/projects/demo${path}` }, (res) => {
+    request({ host: "127.0.0.1", port, method, path: `/api/projects/${project}${path}` }, (res) => {
       let body = "";
       res.on("data", (chunk) => (body += chunk));
       res.on("end", () => done({ status: res.statusCode ?? 0, body: JSON.parse(body) }));
@@ -95,6 +99,43 @@ describe("runs API", () => {
       last: "2026-01-02T00:10:00.000Z",
       tasks: [{ id: "T1", total: 120_000, extra: [] }],
     });
+  });
+
+  it("returns the stats of a project", async () => {
+    const { status, body } = await get("/stats");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      runs: 3,
+      runsWithoutEvents: 2,
+      stageTime: 540_000,
+      calendarTime: 600_000,
+      task: { count: 1, median: 120_000 },
+      longTasks: [],
+      months: [
+        { month: "2025-12", total: 1 },
+        { month: "2026-01", total: 2 },
+      ],
+      findings: [{ severity: "high" }, { severity: "medium" }, { severity: "low", count: 1, open: 0 }],
+    });
+    expect(body.problems).toMatchObject([{ file: "20251231-1767139200-broken-run/run.json" }]);
+  });
+
+  it("returns 0 runs for a project without .agent-relay", async () => {
+    await mkdir(join(dir, "empty"));
+    await fetch(`http://127.0.0.1:${port}/api/projects`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Empty", path: join(dir, "empty") }),
+    });
+    const { status, body } = await get("/stats", "GET", "empty");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ runs: 0, stageTime: null, calendarTime: null });
+  });
+
+  it("rejects an unknown project, a name, and a POST", async () => {
+    expect((await get("/stats", "GET", "nobody")).status).toBe(404);
+    expect((await get("/stats/x")).status).toBe(404);
+    expect((await get("/stats", "POST")).status).toBe(405);
   });
 
   it("returns a plan-only run with empty reports and reviews", async () => {

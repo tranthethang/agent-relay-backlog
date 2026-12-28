@@ -126,6 +126,61 @@ export interface RunTiming {
   last: string | null;
 }
 
+/** A task that takes longer is marked. */
+export const LONG_TASK_MS = 60 * 60 * 1000;
+
+/** Times in milliseconds. Each value is null without a time. */
+export interface Distribution {
+  count: number;
+  median: number | null;
+  p90: number | null;
+  mean: number | null;
+  max: number | null;
+}
+
+export interface LongTask {
+  /** Directory name of the run. */
+  run: string;
+  title: string;
+  task: string;
+  taskTitle: string;
+  time: number;
+}
+
+export interface MonthStats {
+  /** YYYY-MM */
+  month: string;
+  total: number;
+  lifecycles: Record<string, number>;
+}
+
+export interface SeverityStats {
+  severity: string;
+  count: number;
+  open: number;
+}
+
+export interface StatsResponse {
+  runs: number;
+  runsWithoutEvents: number;
+  /** The sum of the stage times of all runs. */
+  stageTime: number | null;
+  /** From the first to the last event of the project. */
+  calendarTime: number | null;
+  /** Task times. */
+  task: Distribution;
+  /** Time of one stage per run. */
+  stages: { stage: string; times: Distribution }[];
+  /** Stage time per run. */
+  runStageTime: Distribution;
+  /** Longest first. */
+  longTasks: LongTask[];
+  /** Months with a run, oldest first. */
+  months: MonthStats[];
+  findings: SeverityStats[];
+  problems: Problem[];
+}
+
 export interface RunDetail extends RunSummary {
   timing: RunTiming;
   overview: string;
