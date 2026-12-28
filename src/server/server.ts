@@ -101,7 +101,7 @@ export function createAppServer(options: ServerOptions): Server {
         const method = req.method ?? "GET";
         const result =
           (await handleRuns(registry, method, pathname)) ??
-          (await handleSearch(registry, method, pathname, searchParams.get("q") ?? ""));
+          (await handleSearch(registry, method, pathname, searchParams));
         if (result) sendJson(res, result.status, result.body);
         else sendJson(res, 404, { error: "Not found" });
         return;

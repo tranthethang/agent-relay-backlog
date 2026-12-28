@@ -7,6 +7,7 @@ A read-only web viewer for `.agent-relay` data. The command is `atry-backlog`.
 - `src/cli.ts`: flags and the browser opener.
 - `src/server/`: `node:http` server, project registry, reader, search, and file watching.
 - `src/shared/types.ts`: API response types, used by the server and the web app.
+- `src/shared/query.ts`: the search language, used by the server and the web app.
 - `src/web/`: React app, built with Vite (`vite.config.ts`). It uses Tailwind and shadcn/ui.
 - `src/web/components/ui/`: shadcn/ui components on Base UI (`components.json`).
 - `src/web/styles.css`: the colors, as tokens for the light and dark themes.

@@ -24,6 +24,22 @@ export function useUrl(): URL {
   return new URL(href);
 }
 
+/** The filters in the address. An empty value removes a filter. A change adds no entry to the history. */
+export function useFilters(): [(key: string) => string, (changes: Record<string, string>) => void] {
+  const { searchParams } = useUrl();
+  const set = (changes: Record<string, string>) => {
+    // Read the address again, as it can be newer than the last render.
+    const params = new URLSearchParams(location.search);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }
+    const query = params.toString();
+    navigate(location.pathname + (query && `?${query}`), { replace: true });
+  };
+  return [(key) => searchParams.get(key) ?? "", set];
+}
+
 type LinkProps = Omit<ComponentProps<"a">, "href" | "onClick"> & { to: string };
 
 export function Link({ to, ...props }: LinkProps) {

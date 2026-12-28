@@ -22,7 +22,7 @@ import {
   Tag,
   useAnchor,
 } from "./common.tsx";
-import { useData } from "./data.ts";
+import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
 import { LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
 import { formatDate, plural, sentence, withoutTitle } from "./text.ts";
@@ -379,12 +379,13 @@ function Outline({ run, onSelect }: { run: RunDetail; onSelect: (id: string) => 
   );
 }
 
-export function RunPage(props: { projectId: string; name: string; version: number }) {
+export function RunPage(props: PageProps & { name: string }) {
   const path = `/api/projects/${props.projectId}/runs/${props.name}`;
   const { data, error } = useData<RunResponse>(path, props.version);
   const [reveal, setReveal] = useState<Reveal>();
   const show = useCallback((id: string) => setReveal({ id }), []);
   useAnchor(data !== undefined, show);
+  useTitle(data?.run.title, props.projectName);
   if (!data) return <Status error={error} />;
   const { run } = data;
   const { planTasks, reviews } = run;

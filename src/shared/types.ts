@@ -131,18 +131,28 @@ export interface BrainstormResponse {
   brainstorm: BrainstormDetail;
 }
 
+/** The part of a run or brainstorm that a result is in. */
+export const SEARCH_SCOPES = ["title", "plan", "report", "review", "notes"] as const;
+export type SearchScope = (typeof SEARCH_SCOPES)[number];
+
+export const SEARCH_SORTS = ["best", "newest", "oldest"] as const;
+export type SearchSort = (typeof SEARCH_SORTS)[number];
+
 export interface SearchResult {
   kind: "run" | "brainstorm";
   /** Directory name of the run or brainstorm. */
   name: string;
   title: string;
-  /** Path inside the run or brainstorm, or "" for a match in the title or slug. */
+  scope: SearchScope;
+  /** Path inside the run or brainstorm, or "" for a match in the title, slug, or name. */
   file: string;
   snippet: string;
 }
 
 export interface SearchResponse {
   results: SearchResult[];
-  /** True when more results exist than were returned. */
-  truncated: boolean;
+  /** The number of results in the chosen scope. It can be more than were returned. */
+  total: number;
+  /** The number of results in each scope. */
+  counts: Record<SearchScope, number>;
 }

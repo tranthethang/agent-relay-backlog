@@ -52,7 +52,8 @@ export function App() {
 
   useEffect(() => {
     if (project) localStorage.setItem(LAST_PROJECT_KEY, project.id);
-    document.title = project ? `${project.name} · atry-backlog` : "atry-backlog";
+    // Each page of a project names the tab.
+    else document.title = "atry-backlog";
   }, [project]);
 
   useEffect(() => {

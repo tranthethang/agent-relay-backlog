@@ -44,6 +44,7 @@ let overview: string;
 let planTasks: RunTask[];
 let source: FakeEventSource;
 let streams: number;
+let searches: string[];
 
 class FakeEventSource extends EventTarget {
   constructor() {
@@ -95,10 +96,12 @@ async function fakeFetch(url: string): Promise<Response> {
     const item = { name: "20260101-idea", ymd: "20260101", slug: "idea", title: "Idea" };
     return Response.json({ brainstorms: [{ ...item, problems: [] }], problems: [] });
   }
-  const result = { kind: "run", name: summary("alpha").name, title: "alpha" };
+  searches.push(searchParams.toString());
+  const result = { kind: "run", name: summary("alpha").name, title: "alpha", scope: "plan" };
   return Response.json({
     results: [{ ...result, file: "10-plan/T1.md", snippet: `found ${searchParams.get("q")}` }],
-    truncated: false,
+    total: 60,
+    counts: { title: 0, plan: 60, report: 0, review: 0, notes: 0 },
   });
 }
 
@@ -107,6 +110,7 @@ beforeEach(() => {
   overview = "Overview text";
   planTasks = [task("T1", { report: "" })];
   streams = 0;
+  searches = [];
   vi.stubGlobal("fetch", fakeFetch);
   vi.stubGlobal("EventSource", FakeEventSource);
   vi.stubGlobal("scrollTo", () => {});
@@ -161,6 +165,42 @@ describe("run table", () => {
     await link("beta");
     expect(rows()).toHaveLength(1);
     expect(filterButton(/^Planned/).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("sorts by a column, then the other way, then as usual", async () => {
+    runs = [
+      summary("new", { name: "20260301-1-new", tasks: [] }),
+      summary("busy", { name: "20260201-1-busy", tasks: ["T1", "T2"].map((id) => ({ id, status: "done" })) }),
+      summary("ace", { name: "20260101-1-ace", lifecycle: "planned" }),
+    ];
+    render(<App />);
+    await link("ace");
+    const titles = () => rows().map((row) => row.querySelector("a")!.textContent);
+    const sort = (name: string) => user.click(screen.getByRole("button", { name }));
+    expect(titles()).toEqual(["ace", "new", "busy"]);
+    await sort("Tasks");
+    expect(titles()).toEqual(["busy", "ace", "new"]);
+    expect(screen.getByRole("columnheader", { name: "Tasks" }).getAttribute("aria-sort")).toBe("descending");
+    expect(location.search).toBe("?sort=-tasks");
+    await sort("Tasks");
+    expect(titles()).toEqual(["new", "ace", "busy"]);
+    await sort("Tasks");
+    expect(titles()).toEqual(["ace", "new", "busy"]);
+    expect(location.search).toBe("");
+    await user.selectOptions(screen.getByLabelText("Sort"), "Oldest");
+    expect(titles()).toEqual(["ace", "busy", "new"]);
+  });
+
+  it("filters by separate words and by a pasted name", async () => {
+    runs = [summary("fix-the-parser"), summary("other")];
+    history.replaceState(null, "", "/p/p?q=parser+fix&sort=bad");
+    render(<App />);
+    await link("fix-the-parser");
+    expect(rows()).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Clear text" }));
+    expect(rows()).toHaveLength(2);
+    await user.keyboard(summary("other").name);
+    expect(rows()).toHaveLength(1);
   });
 
   it("loads again on a change and keeps the filters", async () => {
@@ -258,7 +298,8 @@ describe("detail pages", () => {
     await user.click(await screen.findByRole("button", { name: "Search this project" }));
     await user.type(await screen.findByRole("combobox"), "đồ thị");
     await user.click(await screen.findByRole("option", { name: /^Show all results/ }));
-    await screen.findByRole("heading", { level: 1, name: "Results for “đồ thị”" });
+    await screen.findByRole("heading", { level: 1, name: "Search" });
+    expect(document.title).toBe("“đồ thị” | p | atry-backlog");
     const marks = await waitFor(() => {
       const found = [...document.querySelectorAll("main mark")].map((mark) => mark.textContent);
       expect(found.length).toBeGreaterThan(0);
@@ -270,5 +311,41 @@ describe("detail pages", () => {
     await user.click(await link("Plan of T1"));
     await screen.findByText("Overview text");
     await waitFor(() => expect(location.hash).toBe("#10-plan/T1.md"));
+  });
+
+  it("filters brainstorms", async () => {
+    history.replaceState(null, "", "/p/p/brainstorms");
+    render(<App />);
+    await link("Idea");
+    await user.type(screen.getByLabelText("Filter by title or slug"), "zzz");
+    expect(screen.queryByRole("link", { name: "Idea" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    await link("Idea");
+  });
+
+  it("refines a search on its page", async () => {
+    history.replaceState(null, "", "/p/p/search?q=one");
+    render(<App />);
+    await link("Plan of T1");
+    await user.click(screen.getByRole("button", { name: /^Plans/ }));
+    await user.selectOptions(screen.getByLabelText("Sort"), "Newest");
+    await user.click(screen.getByRole("button", { name: "Show more results" }));
+    await waitFor(() => expect(searches.at(-1)).toBe("q=one&in=plan&sort=newest&limit=100"));
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    await user.type(input, " two");
+    await waitFor(() => expect(searches.at(-1)).toBe("q=one+two&in=plan&sort=newest"));
+    // The input stays while the results load.
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("one two");
+  });
+
+  it("shows a page at once when it opens again", async () => {
+    render(<App />);
+    await user.click(await link("alpha"));
+    await screen.findByText("Overview text");
+    expect(document.title).toBe("alpha | p | atry-backlog");
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    await user.click(screen.getByRole("link", { name: "Runs" }));
+    expect(rows()).toHaveLength(2);
   });
 });

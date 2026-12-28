@@ -1,32 +1,41 @@
+import { useState } from "react";
 import type { ProjectStatus } from "../shared/types.ts";
 import { BrainstormList, BrainstormPage } from "./Brainstorms.tsx";
 import { Alert, Copyable } from "./common.tsx";
-import { useChanges } from "./data.ts";
+import { DataCache, useChanges, useTitle } from "./data.ts";
 import { RunPage } from "./RunPage.tsx";
 import { RunTable } from "./RunTable.tsx";
 import { useUrl } from "./router.tsx";
 import { SearchPage } from "./SearchPage.tsx";
 
+function MissingProject({ project }: { project: ProjectStatus }) {
+  useTitle(project.name);
+  return (
+    <>
+      <h1 className="mb-6 text-2xl font-bold">{project.name}</h1>
+      <Alert>
+        The directory does not exist: <code>{project.path}</code>. Edit or remove the project in the
+        project menu.
+      </Alert>
+    </>
+  );
+}
+
 export function ProjectView({ project }: { project: ProjectStatus }) {
-  if (!project.exists) {
-    return (
-      <>
-        <h1 className="mb-6 text-2xl font-bold">{project.name}</h1>
-        <Alert>
-          The directory does not exist: <code>{project.path}</code>. Edit or remove the project in the
-          project menu.
-        </Alert>
-      </>
-    );
-  }
-  return <ProjectPages project={project} />;
+  const [cache] = useState(() => new Map<string, unknown>());
+  if (!project.exists) return <MissingProject project={project} />;
+  return (
+    <DataCache value={cache}>
+      <ProjectPages project={project} />
+    </DataCache>
+  );
 }
 
 function ProjectPages({ project }: { project: ProjectStatus }) {
   const url = useUrl();
   const version = useChanges(project.id);
   const [, , , section, name] = url.pathname.split("/");
-  const props = { projectId: project.id, version };
+  const props = { projectId: project.id, projectName: project.name, version };
 
   if (!section) {
     return (
@@ -48,7 +57,7 @@ function ProjectPages({ project }: { project: ProjectStatus }) {
     );
   }
   if (section === "search") {
-    return <SearchPage query={url.searchParams.get("q") ?? ""} {...props} />;
+    return <SearchPage {...props} />;
   }
   return <Alert>Page not found.</Alert>;
 }

@@ -53,8 +53,11 @@
  */
 :root {
   color-scheme: light;
-  /* The height of the sticky header from the sm breakpoint. */
-  --header: 3.5rem;
+  /* The height of the sticky header. A phone has the pages on a second line. */
+  --header: 5.75rem;
+  @media (width >= 40rem) {
+    --header: 3.5rem;
+  }
   --radius: 0.5rem;
   --background: oklch(0.985 0.003 165);
   --foreground: oklch(0.23 0.02 170);
@@ -155,6 +158,10 @@
     overflow-x: clip;
   }
 
+  html {
+    scrollbar-color: var(--input) transparent;
+  }
+
   body {
     @apply bg-background font-sans text-sm text-foreground antialiased;
   }
@@ -169,7 +176,7 @@
 
   /* Leave room for the sticky header when the page jumps to a section. */
   [id] {
-    scroll-margin-top: 5.5rem;
+    scroll-margin-top: calc(var(--header) + 2rem);
   }
 
   :where(a, button, [tabindex]):focus-visible {

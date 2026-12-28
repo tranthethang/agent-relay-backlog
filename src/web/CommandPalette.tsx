@@ -22,12 +22,13 @@ import type {
   SearchResponse,
   SearchResult,
 } from "../shared/types.ts";
+import { fold, holds, matchesItem, parseQuery } from "../shared/query.ts";
 import { request } from "./api.ts";
 import { Highlight } from "./common.tsx";
 import { useData } from "./data.ts";
 import { navigate } from "./router.tsx";
 import { resultUrl, searchPath } from "./SearchPage.tsx";
-import { fileLabel, matchesQuery, plainSnippet, readableTitle } from "./text.ts";
+import { fileLabel, plainSnippet, readableName, readableTitle } from "./text.ts";
 
 const TITLES = 4;
 const MATCHES = 6;
@@ -75,18 +76,16 @@ function Palette({ project, projects, onOpenChange }: Props) {
   useEffect(() => void list.current?.scrollTo?.(0, 0), [query]);
   const files = useFileMatches(project.id, query);
 
-  const named = (item: { title: string; slug: string }) =>
-    matchesQuery(`${item.title} ${item.slug}`, query);
   const go = (url: string) => {
     onOpenChange(false);
     navigate(url);
     window.scrollTo?.(0, 0);
   };
   const others = projects.filter(
-    (item) => item.id !== project.id && matchesQuery(item.name, query),
+    (item) => item.id !== project.id && holds(fold(item.name), parseQuery(query)),
   );
-  const foundRuns = runs.filter(named).slice(0, TITLES);
-  const foundBrainstorms = query ? brainstorms.filter(named).slice(0, TITLES) : [];
+  const foundRuns = runs.filter((run) => matchesItem(run, query)).slice(0, TITLES);
+  const foundBrainstorms = query ? brainstorms.filter((item) => matchesItem(item, query)).slice(0, TITLES) : [];
 
   return (
     <Command shouldFilter={false} label="Search">
@@ -142,7 +141,7 @@ function Palette({ project, projects, onOpenChange }: Props) {
                 <FileTextIcon className="mt-0.5" />
                 <span className="min-w-0">
                   <span className="block truncate">
-                    {result.title}
+                    {readableName(result)}
                     <span className="text-muted-foreground">, {fileLabel(result.file)}</span>
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">

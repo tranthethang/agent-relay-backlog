@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { request } from "./api.ts";
 
 /**
@@ -40,26 +40,60 @@ export function useChanges(projectId: string): number {
   return version;
 }
 
+/** What every page of a project gets. */
+export interface PageProps {
+  projectId: string;
+  projectName: string;
+  /** See useChanges. */
+  version: number;
+}
+
+/** Name the tab after the page, so that tabs of one project can be told apart. */
+export function useTitle(...parts: (string | undefined)[]): void {
+  const title = [...parts, "atry-backlog"].filter(Boolean).join(" | ");
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+}
+
 export interface Loaded<T> {
   data?: T;
   error?: string;
 }
 
+const CACHE_SIZE = 30;
+
+/**
+ * The last answers of one project. A page that opens again shows its last answer at once and then
+ * loads, so that the browser can go back to the old scroll position.
+ */
+export const DataCache = createContext<Map<string, unknown> | undefined>(undefined);
+
 /**
  * Load a path, and load it again when version changes.
  * The old data stays on screen during a reload, so the scroll position stays.
+ * With keep, the data of the last path also stays until the new data arrives.
  */
-export function useData<T>(path: string, version: number): Loaded<T> {
+export function useData<T>(path: string, version: number, keep = false): Loaded<T> {
+  const cache = useContext(DataCache);
   const [state, setState] = useState<Loaded<T> & { path?: string }>({});
   useEffect(() => {
     let stale = false;
     request<T>(path).then(
-      (data) => !stale && setState({ path, data }),
+      (data) => {
+        if (stale) return;
+        cache?.delete(path);
+        cache?.set(path, data);
+        if (cache && cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
+        setState({ path, data });
+      },
       (error: Error) => !stale && setState({ path, error: error.message }),
     );
     return () => {
       stale = true;
     };
-  }, [path, version]);
-  return state.path === path ? state : {};
+  }, [path, version, cache]);
+  if (state.path === path) return state;
+  const cached = cache?.get(path) as T | undefined;
+  return cached ? { data: cached } : keep ? state : {};
 }

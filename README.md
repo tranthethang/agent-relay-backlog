@@ -47,13 +47,31 @@ show two projects. **Remove from list** takes a project off the list and deletes
 The list is stored in `~/.agent-relay/projects.json`. It is the only file the viewer writes. When the
 file cannot be read, the viewer says so and does not overwrite it.
 
-The page updates when files in `.agent-relay` change. Search covers run titles and slugs, and the
-Markdown files of runs and brainstorms. It ignores case and Vietnamese marks.
+The page updates when files in `.agent-relay` change.
+## Search
+
+Search reads titles, slugs, plans, task reports, review findings, and brainstorm notes with their open
+questions. It ignores case and Vietnamese marks. A result must hold every word.
+
+| Type                  | To find                                     |
+| --------------------- | ------------------------------------------- |
+| `close gate`          | Both words, in any order.                   |
+| `"close gate"`        | The exact phrase.                           |
+| `close -gate`         | `close`, but not `gate`.                    |
+| `--no-verify`         | A command flag, as it is written.           |
+| `20261216`            | The runs and brainstorms of a day.          |
+
+The search page shows the best match first, or the newest or oldest. It can show only titles, plans,
+reports, reviews, or brainstorm notes.
 
 ## Runs
 
 Runs that still need work come first, then the others by month. Each run shows its relay track: green
 for a stage that is done, yellow for the current stage, and grey for a run that was abandoned.
+
+Select a column head to sort by it. Select it again for the other direction, and once more for the usual
+order. A phone has a sort menu in its place. The brainstorm list also has a filter and a sort menu. The
+filters and the sort are in the address, so a link keeps them.
 
 A run page starts with the same track. Select a stage to go to it. Tasks are collapsed, except the ones
 in progress.
@@ -61,7 +79,7 @@ in progress.
 | Key                  | Action                                                   |
 | -------------------- | -------------------------------------------------------- |
 | `⌘K` or `Ctrl+K`     | Find a run, a brainstorm, or a text, or switch projects. |
-| `/`                  | Go to the filter of the run list.                        |
+| `/`                  | Go to the text filter of the page.                       |
 
 ## Limits
 
@@ -69,7 +87,7 @@ in progress.
 - Local only. It listens on `127.0.0.1` and rejects requests for another host.
 - No memory features: no recall, graph, or context hooks.
 - One project at a time. There is no view across projects.
-- A file over 2 MB is not shown. Search returns at most 50 results.
+- A file over 2 MB is not shown. Search shows at most 500 results.
 
 ## License
 

@@ -1,4 +1,5 @@
-/** Text helpers. Matching ignores case and Vietnamese marks, as the server's search does. */
+/** Text helpers. */
+import { fold, parseQuery } from "../shared/query.ts";
 
 export const formatDate = (ymd: string): string =>
   ymd.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
@@ -28,27 +29,14 @@ export const plural = (count: number, noun: string): string =>
 /** "self-review" becomes "Self-review". */
 export const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-const foldChar = (char: string): string =>
-  char.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace("đ", "d");
-
-/** The words of a query, folded. A text matches when it holds every word. */
-const words = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean);
-
-export function matchesQuery(text: string, query: string): boolean {
-  const folded = fold(text);
-  return words(query).every((word) => folded.includes(word));
-}
-
-export const fold = (text: string): string => [...text.normalize("NFC")].map(foldChar).join("");
-
-/** Split a text into parts, so that each word of the query can be marked. */
+/** Split a text into parts, so that each word and phrase of the query can be marked. */
 export function splitMatches(text: string, query: string): { text: string; match: boolean }[] {
   const chars = [...text.normalize("NFC")];
   // A folded character can be longer or shorter than the original. Remember where each part is from.
   let folded = "";
   const origin: number[] = [];
   chars.forEach((char, index) => {
-    const part = foldChar(char);
+    const part = fold(char);
     folded += part;
     for (let unit = 0; unit < part.length; unit++) origin.push(index);
   });
@@ -58,7 +46,7 @@ export function splitMatches(text: string, query: string): { text: string; match
     if (end > shown) parts.push({ text: chars.slice(shown, end).join(""), match });
     shown = Math.max(shown, end);
   };
-  const needles = words(query);
+  const needles = parseQuery(query).terms;
   for (let at = 0; at < folded.length; at++) {
     // The longest word wins, so that "review" is marked whole when "re" is also a word.
     const length = Math.max(0, ...needles.filter((word) => folded.startsWith(word, at)).map((word) => word.length));
@@ -75,9 +63,14 @@ export function splitMatches(text: string, query: string): { text: string; match
 export const readableTitle = ({ title, slug }: { title: string; slug: string }): string =>
   title === slug ? sentence(slug.replaceAll("-", " ")) : title;
 
+/** The title of a search result. Its directory name ends with its slug. */
+export const readableName = ({ name, title }: { name: string; title: string }): string =>
+  readableTitle({ title, slug: name.endsWith(`-${title}`) ? title : "" });
+
 /** Name a file of a run or brainstorm: "10-plan/T1.md" becomes "Plan of T1". */
 export function fileLabel(file: string): string {
   const [, folder, name] = /^(?:(.+)\/)?([^/]+)\.md$/.exec(file) ?? [];
+  if (file === "open.json") return "Open questions";
   if (!name) return file;
   if (folder === "10-plan") return name === "overview" ? "Plan overview" : `Plan of ${name}`;
   if (folder === "20-implement") return `Report of ${name}`;

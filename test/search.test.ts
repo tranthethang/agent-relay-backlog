@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ProjectReader } from "../src/server/reader.ts";
-import { RESULT_LIMIT, search } from "../src/server/search.ts";
+import { RESULT_LIMIT, search, type SearchOptions } from "../src/server/search.ts";
 import { createAppServer } from "../src/server/server.ts";
 
+const OLD = "20250101-1735689600-parser";
 const RUN = "20260101-1767225600-graph-view";
 
 let dir: string;
@@ -33,7 +34,10 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const find = (query: string) => search(new ProjectReader(dir), query);
+const find = (query: string, options?: SearchOptions) =>
+  search(new ProjectReader(dir), query, options);
+const files = async (query: string, options?: SearchOptions) =>
+  (await find(query, options)).results.map((result) => result.file);
 
 describe("search", () => {
   it("ignores case and Vietnamese marks", async () => {
@@ -43,6 +47,7 @@ describe("search", () => {
         kind: "run",
         name: RUN,
         title: "Đường dẫn",
+        scope: "plan",
         file: "10-plan/overview.md",
         snippet: "Vẽ Đồ Thị phụ thuộc.",
       },
@@ -50,6 +55,7 @@ describe("search", () => {
         kind: "brainstorm",
         name: "20260101-ideas",
         title: "Ideas",
+        scope: "notes",
         file: "notes.md",
         snippet: "thử đồ thị",
       },
@@ -59,11 +65,58 @@ describe("search", () => {
   it("matches titles and slugs, and needs every word", async () => {
     expect((await find("duong dan")).results[0]).toMatchObject({ name: RUN, file: "" });
     expect((await find("graph view")).results).toHaveLength(1);
+    // The heading of the notes only repeats the title.
+    expect((await find("ideas")).results).toMatchObject([{ name: "20260101-ideas", file: "" }]);
     expect((await find("do thi missing")).results).toEqual([]);
   });
 
-  it.each(["", "   "])("returns nothing for %j", async (query) => {
-    expect(await find(query)).toEqual({ results: [], truncated: false });
+  it.each(["", "   ", "-graph"])("returns nothing for %j", async (query) => {
+    expect(await find(query)).toMatchObject({ results: [], total: 0 });
+  });
+
+  it("finds a pasted name, and the runs of a day", async () => {
+    expect((await find(RUN)).results[0]).toMatchObject({ name: RUN, file: "" });
+    expect((await find("20260101")).counts.title).toBe(2);
+  });
+
+  it("reads findings, questions, and task titles", async () => {
+    const run = join(dir, ".agent-relay", OLD);
+    await mkdir(join(run, "10-plan"), { recursive: true });
+    await mkdir(join(run, "30-self-review"));
+    await writeFile(join(run, "run.json"), '{"title":"Old"}');
+    await writeFile(join(run, "10-plan", "index.json"), '{"tasks":[{"id":"T1","title":"Tune the lexer"}]}');
+    await writeFile(
+      join(run, "30-self-review", "01.json"),
+      '{"findings":[{"id":"F1","evidence":"The lexer drops a token"}]}',
+    );
+    await writeFile(
+      join(dir, ".agent-relay", "brainstorms", "20260101-ideas", "open.json"),
+      '{"open":[{"q":"Which lexer?"}]}',
+    );
+    // The newer brainstorm comes first among equal matches.
+    expect((await files("lexer")).sort()).toEqual(["10-plan/T1.md", "30-self-review/01.md", "open.json"]);
+    expect(await files("lexer", { scope: "review" })).toEqual(["30-self-review/01.md"]);
+    expect((await find("lexer", { scope: "review" })).counts).toMatchObject({ plan: 1, notes: 1 });
+    expect((await files("lexer", { sort: "oldest" })).at(-1)).toBe("open.json");
+    expect((await files("lexer", { sort: "newest" }))[0]).toBe("open.json");
+  });
+
+  it("matches a phrase across a line break, and leaves words out", async () => {
+    const plan = join(dir, ".agent-relay", OLD, "10-plan");
+    await writeFile(join(plan, "overview.md"), "Skip the close\ngate. Use --no-verify.\n");
+    await writeFile(join(plan, "T1.md"), "The gate must close. It has no gate.\n");
+    expect(await files('"close gate"')).toEqual(["10-plan/overview.md"]);
+    expect(await files("close gate -skip")).toEqual(["10-plan/T1.md"]);
+    expect(await files("--no-verify")).toEqual(["10-plan/overview.md"]);
+  });
+
+  it("puts titles and close matches first", async () => {
+    const plan = join(dir, ".agent-relay", OLD, "10-plan");
+    await writeFile(join(plan, "overview.md"), "alpha\n\nbeta\n");
+    await writeFile(join(plan, "T1.md"), "alpha beta\n");
+    expect(await files("alpha beta")).toEqual(["10-plan/T1.md", "10-plan/overview.md"]);
+    await writeFile(join(plan, "T1.md"), "old\n");
+    expect((await files("old"))[0]).toBe("");
   });
 
   it("limits the number of results", async () => {
@@ -72,7 +125,9 @@ describe("search", () => {
     for (let n = 0; n <= RESULT_LIMIT; n++) await writeFile(join(reports, `T${n}.md`), "many");
     const found = await find("many");
     expect(found.results).toHaveLength(RESULT_LIMIT);
-    expect(found.truncated).toBe(true);
+    expect(found.total).toBe(RESULT_LIMIT + 1);
+    expect(found.counts).toEqual({ title: 0, plan: 0, report: RESULT_LIMIT + 1, review: 0, notes: 0 });
+    expect((await find("many", { limit: RESULT_LIMIT + 1 })).results).toHaveLength(RESULT_LIMIT + 1);
   });
 
   it("is served over HTTP", async () => {
@@ -84,5 +139,11 @@ describe("search", () => {
     });
     const res = await fetch(`${base}/p/search?q=${encodeURIComponent("đồ thị")}`);
     expect(((await res.json()) as { results: unknown[] }).results.length).toBeGreaterThan(0);
+    const get = async (query: string) =>
+      (await (await fetch(`${base}/p/search?${query}`)).json()) as { results: unknown[]; total: number };
+    expect((await get("q=many&limit=2")).results).toHaveLength(2);
+    expect((await get("q=many&in=plan")).total).toBe(0);
+    // Unknown values are ignored.
+    expect((await get("q=many&in=bad&sort=bad&limit=bad")).results).toHaveLength(RESULT_LIMIT);
   });
 });

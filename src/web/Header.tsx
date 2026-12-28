@@ -151,8 +151,8 @@ export function Header({ section, ...props }: ProjectMenuProps & { section?: str
   );
   return (
     <header className="sticky top-0 z-30 border-b bg-card">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:h-(--header) sm:flex-nowrap sm:px-6 sm:py-0">
-        <Link to="/" className="flex items-center gap-2 font-bold whitespace-nowrap">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 h-(--header) sm:flex-nowrap sm:px-6 sm:py-0">
+        <Link to="/" className="flex h-8 items-center gap-2 font-bold whitespace-nowrap max-sm:min-w-6">
           <Mark />
           <span className="max-sm:sr-only">atry-backlog</span>
         </Link>
@@ -167,13 +167,14 @@ export function Header({ section, ...props }: ProjectMenuProps & { section?: str
           {usable && (
             <Button
               variant="outline"
-              aria-label="Search this project"
               aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"}
               className="justify-start font-normal text-muted-foreground max-md:size-8 max-md:justify-center max-md:p-0 md:w-56"
               onClick={() => setSearching(true)}
             >
               <SearchIcon />
-              <span className="max-md:hidden">Search</span>
+              <span className="max-md:sr-only">
+                Search <span className="sr-only">this project</span>
+              </span>
               <kbd aria-hidden="true" className="ml-auto font-sans text-xs max-md:hidden">
                 {IS_MAC ? "⌘K" : "Ctrl K"}
               </kbd>
