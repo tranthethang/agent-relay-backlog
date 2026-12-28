@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { legs } from "../src/web/relay.tsx";
-import { fileLabel, formatMonth, plainSnippet, splitMatches, withoutTitle } from "../src/web/text.ts";
+import { fileLabel, formatMonth, plainSnippet, splitMatches, withoutTitle, formatDuration } from "../src/web/text.ts";
 
 const marked = (text: string, query: string) =>
   splitMatches(text, query)
@@ -36,5 +36,20 @@ describe("relay track", () => {
     expect(legs({ lifecycle: "closed", stage: "self-review" })).toEqual(["done", "done", "done", "pending"]);
     expect(legs({ lifecycle: "abandoned", stage: "plan" })).toEqual(["stopped", "pending", "pending", "pending"]);
     expect(legs({ lifecycle: "", stage: "" })).toEqual(["pending", "pending", "pending", "pending"]);
+  });
+});
+
+describe("formatDuration", () => {
+  it.each([
+    [0, "0s"],
+    [59_900, "59s"],
+    [60_000, "1m 0s"],
+    [70_000, "1m 10s"],
+    [125 * 60_000, "2h 5m"],
+    [24 * 3_600_000, "1d 0h"],
+    [76 * 3_600_000, "3d 4h"],
+    [null, "No data"],
+  ])("formats %s", (ms, text) => {
+    expect(formatDuration(ms)).toBe(text);
   });
 });

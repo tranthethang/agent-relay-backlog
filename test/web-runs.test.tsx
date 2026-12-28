@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunDetail, RunSummary, RunTask } from "../src/shared/types.ts";
+import type { RunDetail, RunSummary, RunTask, RunTiming, TaskTiming } from "../src/shared/types.ts";
 import "./web-dom.ts";
 import { App } from "../src/web/App.tsx";
 
@@ -42,6 +42,8 @@ const HOSTILE = [
 let runs: RunSummary[];
 let overview: string;
 let planTasks: RunTask[];
+let timing: RunTiming;
+let lifecycle: string;
 let source: FakeEventSource;
 let streams: number;
 let searches: string[];
@@ -66,9 +68,9 @@ async function fakeFetch(url: string): Promise<Response> {
   }
   if (kind === "runs" && name) {
     const run: RunDetail = {
-      ...summary("alpha"),
+      ...summary("alpha", { lifecycle }),
       problems: [{ file: "x/run.json", reason: "Invalid JSON" }],
-      timing: { stages: [], tasks: [], stageTime: null, first: null, last: null },
+      timing,
       overview,
       planTasks,
       reviews: [
@@ -110,6 +112,8 @@ beforeEach(() => {
   runs = [summary("beta", { lifecycle: "planned" }), summary("alpha")];
   overview = "Overview text";
   planTasks = [task("T1", { report: "" })];
+  timing = { stages: [], tasks: [], stageTime: null, first: null, last: null };
+  lifecycle = "closed";
   streams = 0;
   searches = [];
   vi.stubGlobal("fetch", fakeFetch);
@@ -429,5 +433,94 @@ describe("detail pages", () => {
       }),
     );
     await link("Plan of T1");
+  });
+});
+
+const spent = (id: string, total: number, extra: string[] = []): TaskTiming => ({
+  id,
+  spans: [{ start: "2026-01-01T00:00:00.000Z", end: "2026-01-01T02:00:00.000Z" }],
+  total,
+  extra,
+});
+
+const openRun = () => history.replaceState(null, "", `/p/p/runs/${summary("alpha").name}`);
+const taskRow = (id: string) => screen.getByRole("button", { name: new RegExp(`^${id}`) });
+
+describe("run times", () => {
+  it("shows stage, run, and task times, and marks a long task", async () => {
+    planTasks = [task("T1", { files: ["a.ts"] }), task("T2")];
+    timing = {
+      stages: [{ stage: "plan", spans: [], total: 5000 }],
+      tasks: [spent("T1", 70_000, ["b.ts", "c.ts"]), spent("T2", 61 * 60_000)],
+      stageTime: 5000,
+      first: "2026-01-01T00:00:00.000Z",
+      last: "2026-01-01T03:00:00.000Z",
+    };
+    openRun();
+    render(<App />);
+    await screen.findByText("Overview text");
+    expect(screen.getByRole("list", { name: "Stages" }).textContent).toContain("5s");
+    expect(document.querySelector("article header")!.textContent).toContain("Stage time5sCalendar time3h 0m");
+    expect(taskRow("T1").textContent).toContain("1m 10s");
+    expect(taskRow("T1").textContent).not.toContain("Over 60 min");
+    expect(taskRow("T2").textContent).toContain("1h 1mOver 60 min");
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
+    await user.click(screen.getAllByRole("tab", { name: "Plan" })[0]!);
+    await screen.findByText("b.ts");
+    expect(screen.getByText("c.ts")).toBeTruthy();
+    const sizes = screen.getAllByText("Files outside the plan", { selector: "dt" });
+    expect(sizes.map((term) => term.nextSibling?.textContent)).toEqual(["2", "0"]);
+  });
+
+  it("shows no data without events", async () => {
+    openRun();
+    render(<App />);
+    await screen.findByText("Overview text");
+    const header = document.querySelector("article header")!.textContent;
+    expect(header).toContain("Stage timeNo dataCalendar timeNo data");
+    expect(taskRow("T1").textContent).toContain("No data");
+    expect(taskRow("T1").textContent).not.toMatch(/\b0s/);
+  });
+
+  const open = (): RunTiming => ({
+    ...timing,
+    tasks: [
+      {
+        id: "T1",
+        spans: [{ start: new Date(Date.now() - 5000).toISOString(), end: null }],
+        total: null,
+        extra: null,
+      },
+    ],
+  });
+
+  it("counts up a task in progress, and stops when the page closes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      lifecycle = "implementing";
+      planTasks = [task("T1", { status: "in-progress" })];
+      timing = open();
+      openRun();
+      const view = render(<App />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(taskRow("T1").textContent).toContain("5s (running)");
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(taskRow("T1").textContent).toContain("8s (running)");
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows no data for an open task in an abandoned run", async () => {
+    lifecycle = "abandoned";
+    planTasks = [task("T1", { status: "in-progress" })];
+    timing = open();
+    openRun();
+    render(<App />);
+    await screen.findByText("Overview text");
+    expect(taskRow("T1").textContent).toContain("No data");
+    expect(taskRow("T1").textContent).not.toContain("running");
   });
 });

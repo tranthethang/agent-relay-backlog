@@ -10,7 +10,15 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { Finding, Review, RunDetail, RunResponse, RunTask } from "../shared/types.ts";
+import {
+  LONG_TASK_MS,
+  type Finding,
+  type Review,
+  type RunDetail,
+  type RunResponse,
+  type RunTask,
+  type TaskTiming,
+} from "../shared/types.ts";
 import {
   Alert,
   Copyable,
@@ -22,11 +30,12 @@ import {
   StatusTag,
   Tag,
   useAnchor,
+  useNow,
 } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
-import { LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
-import { formatDate, plural, sentence, withoutTitle } from "./text.ts";
+import { isActive, LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
+import { formatDate, formatDuration, plural, sentence, withoutTitle } from "./text.ts";
 
 const OVERVIEW = "10-plan/overview.md";
 const planId = (task: RunTask) => `10-plan/${task.id}.md`;
@@ -76,6 +85,7 @@ function RelayTrack({ run }: { run: RunDetail }) {
       {STAGES.map((stage, index) => {
         const { text, id } = legSummary(run, stage);
         const state = states[index]!;
+        const time = run.timing.stages.find((item) => item.stage === stage)?.total ?? null;
         const body = (
           <>
             <span
@@ -92,6 +102,7 @@ function RelayTrack({ run }: { run: RunDetail }) {
               {state === "current" && <span className="sr-only"> (current stage)</span>}
             </span>
             <span className="block text-muted-foreground">{text}</span>
+            <span className="block text-muted-foreground tabular-nums">{formatDuration(time)}</span>
           </>
         );
         return (
@@ -116,7 +127,64 @@ function taskIcon(status: string): [LucideIcon, string] {
   return [CircleDashedIcon, "text-muted-foreground"];
 }
 
-function Task({ task, only, reveal }: { task: RunTask; only: boolean; reveal?: Reveal }) {
+/**
+ * The time of a task. A task in progress in an active run counts up from its open start.
+ * Any other open span has no final time, so there is no data.
+ */
+function useTaskTime(task: RunTask, timing: TaskTiming | undefined, active: boolean) {
+  const open = timing?.spans.find((span) => span.end === null);
+  const running = active && task.status === "in-progress" && open !== undefined;
+  const now = useNow(running);
+  if (running) {
+    const elapsed = Math.max(0, now - Date.parse(open.start));
+    return { time: (timing?.total ?? 0) + elapsed, running };
+  }
+  return { time: open ? null : (timing?.total ?? null), running };
+}
+
+function TaskSize({ task, extra, time }: { task: RunTask; extra: string[] | null; time: string }) {
+  return (
+    <dl className="mb-5 flex flex-wrap gap-x-6 gap-y-1">
+      {[
+        ["Planned files", String(task.files.length)],
+        ["Files outside the plan", extra ? String(extra.length) : "No data"],
+        ["Time", time],
+      ].map(([term, value]) => (
+        <div key={term} className="flex gap-2">
+          <dt className="text-muted-foreground">{term}</dt>
+          <dd className="font-medium tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function FileList({ title, files }: { title: string; files: string[] }) {
+  if (files.length === 0) return null;
+  return (
+    <div>
+      <h4 className="mb-1.5 font-semibold">{title}</h4>
+      <ul className="grid gap-1 text-xs text-muted-foreground">
+        {files.map((file) => (
+          <li key={file} className="wrap-anywhere">
+            <code>{file}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+interface TaskProps {
+  task: RunTask;
+  timing?: TaskTiming;
+  /** The run still needs work. */
+  active: boolean;
+  only: boolean;
+  reveal?: Reveal;
+}
+
+function Task({ task, timing, active, only, reveal }: TaskProps) {
   // Show the work in hand. Keep the rest short.
   const [open, setOpen] = useState(only || task.status === "in-progress");
   const [tab, setTab] = useState(task.report && task.status === "done" ? "report" : "plan");
@@ -130,6 +198,8 @@ function Task({ task, only, reveal }: { task: RunTask; only: boolean; reveal?: R
     if (reveal.id === report) setTab("report");
   }, [reveal, plan, report]);
   const title = `${task.id}: ${task.title}`;
+  const { time, running } = useTaskTime(task, timing, active);
+  const timeText = formatDuration(time) + (running ? " (running)" : "");
 
   return (
     <Collapsible id={plan} open={open} onOpenChange={setOpen} className="border-b">
@@ -142,11 +212,20 @@ function Task({ task, only, reveal }: { task: RunTask; only: boolean; reveal?: R
           <span className="w-7 shrink-0 font-medium text-muted-foreground tabular-nums">
             {task.id}
           </span>
-          <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold">{task.title}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[0.9375rem] font-semibold wrap-anywhere">{task.title}</span>
+            <span className="block text-muted-foreground tabular-nums">
+              {timeText}
+              {time !== null && time > LONG_TASK_MS && (
+                <span className="ml-2 font-medium text-foreground">Over 60 min</span>
+              )}
+            </span>
+          </span>
           <StatusTag status={task.status} />
         </CollapsibleTrigger>
       </h3>
       <CollapsibleContent className="pt-1 pb-8 sm:pl-7">
+        <TaskSize task={task} extra={timing?.extra ?? null} time={timeText} />
         <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="gap-5">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <TabsList aria-label={title}>
@@ -167,18 +246,8 @@ function Task({ task, only, reveal }: { task: RunTask; only: boolean; reveal?: R
             ) : (
               <p className="text-muted-foreground">No plan for this task.</p>
             )}
-            {task.files.length > 0 && (
-              <div>
-                <h4 className="mb-1.5 font-semibold">Planned files</h4>
-                <ul className="grid gap-1 text-xs text-muted-foreground">
-                  {task.files.map((file) => (
-                    <li key={file} className="wrap-anywhere">
-                      <code>{file}</code>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <FileList title="Planned files" files={task.files} />
+            <FileList title="Files outside the plan" files={timing?.extra ?? []} />
           </TabsContent>
           <TabsContent value="report">
             {task.report ? (
@@ -328,6 +397,27 @@ function useCurrentSection(ids: string[]): string {
   return current;
 }
 
+function RunTimes({ timing }: { timing: RunDetail["timing"] }) {
+  const calendar =
+    timing.first && timing.last ? Date.parse(timing.last) - Date.parse(timing.first) : null;
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+      <dl className="flex flex-wrap gap-x-6 gap-y-1">
+        {[
+          ["Stage time", timing.stageTime],
+          ["Calendar time", calendar],
+        ].map(([term, time]) => (
+          <div key={term} className="flex gap-2">
+            <dt className="text-muted-foreground">{term}</dt>
+            <dd className="font-medium tabular-nums">{formatDuration(time as number | null)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-muted-foreground">Both are elapsed time, not working time.</p>
+    </div>
+  );
+}
+
 function Outline({ run, onSelect }: { run: RunDetail; onSelect: (id: string) => void }) {
   const current = useCurrentSection([
     OVERVIEW,
@@ -401,6 +491,7 @@ export function RunPage(props: PageProps & { name: string }) {
           <time className="text-muted-foreground tabular-nums">{formatDate(run.ymd)}</time>
           <Copyable value={run.name} label="Copy run name" />
         </div>
+        <RunTimes timing={run.timing} />
         {error && <Alert>{error}</Alert>}
         <Problems problems={run.problems} />
       </header>
@@ -437,7 +528,14 @@ export function RunPage(props: PageProps & { name: string }) {
             ) : (
               <div className="border-t">
                 {planTasks.map((task) => (
-                  <Task key={task.id} task={task} only={planTasks.length === 1} reveal={reveal} />
+                  <Task
+                    key={task.id}
+                    task={task}
+                    timing={run.timing.tasks.find((item) => item.id === task.id)}
+                    active={isActive(run)}
+                    only={planTasks.length === 1}
+                    reveal={reveal}
+                  />
                 ))}
               </div>
             )}

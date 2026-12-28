@@ -12,6 +12,18 @@ export function formatMonth(ymd: string): string {
   return date.toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
+/** "42s", "1m 10s", "2h 5m", or "3d 4h". Null gives "No data". */
+export function formatDuration(ms: number | null): string {
+  if (ms === null) return "No data";
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
 /** Group a list by a key. The groups keep the order of the list. */
 export function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][] {
   const groups = new Map<string, T[]>();
