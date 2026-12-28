@@ -1,10 +1,4 @@
-import {
-  CheckIcon,
-  ChevronRightIcon,
-  CircleDashedIcon,
-  CircleDotIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { cn } from "cn";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -36,6 +30,7 @@ import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
 import { isActive, LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
 import { formatDate, formatDuration, plural, sentence, withoutTitle } from "./text.ts";
+import { TaskGraph, taskIcon } from "./TaskGraph.tsx";
 import { Timeline } from "./Timeline.tsx";
 
 const OVERVIEW = "10-plan/overview.md";
@@ -120,12 +115,6 @@ function RelayTrack({ run }: { run: RunDetail }) {
       })}
     </ol>
   );
-}
-
-function taskIcon(status: string): [LucideIcon, string] {
-  if (status === "done") return [CheckIcon, "text-done"];
-  if (status === "in-progress") return [CircleDotIcon, "text-baton-ink"];
-  return [CircleDashedIcon, "text-muted-foreground"];
 }
 
 /**
@@ -502,7 +491,7 @@ export function RunPage(props: PageProps & { name: string }) {
       <Timeline run={run} onSelect={show} />
       <div className="grid gap-10 border-t pt-8 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14">
         <Outline run={run} onSelect={show} />
-        <div className="grid min-w-0 gap-14">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-14">
           <section id={OVERVIEW}>
             <h2 className="mb-4 text-xl font-bold">Plan</h2>
             {run.overview ? (
@@ -525,6 +514,7 @@ export function RunPage(props: PageProps & { name: string }) {
                 </div>
               )}
             </div>
+            <TaskGraph tasks={planTasks} onSelect={show} />
             {planTasks.length === 0 ? (
               <p className="text-muted-foreground">No tasks yet.</p>
             ) : (
