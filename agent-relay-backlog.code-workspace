@@ -7,6 +7,9 @@
 		{
 			"name": "agent-relay",
 			"path": "../agent-relay"
+		},
+		{
+			"path": "../Backlog.md"
 		}
 	]
 }
