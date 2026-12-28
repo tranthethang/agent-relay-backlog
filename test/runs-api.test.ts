@@ -87,6 +87,16 @@ describe("runs API", () => {
     ]);
   });
 
+  it("returns the timing of a run", async () => {
+    const { body } = await get("/runs/20260102-1767312000-add-search");
+    expect(body.run.timing).toMatchObject({
+      stageTime: 540_000,
+      first: "2026-01-02T00:00:00.000Z",
+      last: "2026-01-02T00:10:00.000Z",
+      tasks: [{ id: "T1", total: 120_000, extra: [] }],
+    });
+  });
+
   it("returns a plan-only run with empty reports and reviews", async () => {
     const { body } = await get("/runs/20260101-1767225600-plan-only");
     expect(body.run).toMatchObject({ planTasks: [], reviews: [], problems: [] });

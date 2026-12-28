@@ -17,8 +17,10 @@ import type {
   RunsResponse,
   RunSummary,
   RunTask,
+  RunTiming,
   TaskState,
 } from "../shared/types.ts";
+import { parseEvents, runTiming } from "./timing.ts";
 
 export const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
@@ -123,6 +125,17 @@ export class ProjectReader {
     }
   }
 
+  /** Timing from events.jsonl. A bad line is skipped and reported once for the file. */
+  private async timing(name: string, problems: Problem[]): Promise<RunTiming> {
+    const file = `${name}/events.jsonl`;
+    const { events, bad, firstBad } = parseEvents(await this.readText(file, problems));
+    if (bad) {
+      const lines = bad === 1 ? "1 bad line" : `${bad} bad lines`;
+      problems.push({ file, reason: `Skipped ${lines}, first at line ${firstBad}` });
+    }
+    return runTiming(events);
+  }
+
   private async summary(name: string): Promise<RunSummary> {
     const [, ymd = "", id = "", slug = ""] = RUN_NAME.exec(name) ?? [];
     const problems: Problem[] = [];
@@ -201,7 +214,8 @@ export class ProjectReader {
       ...(await this.reviews(name, "self", problems)),
       ...(await this.reviews(name, "cross", problems)),
     ];
-    return { ...summary, overview, planTasks, reviews };
+    const timing = await this.timing(name, problems);
+    return { ...summary, timing, overview, planTasks, reviews };
   }
 
   private async reviews(name: string, kind: Review["kind"], problems: Problem[]) {

@@ -68,6 +68,7 @@ async function fakeFetch(url: string): Promise<Response> {
     const run: RunDetail = {
       ...summary("alpha"),
       problems: [{ file: "x/run.json", reason: "Invalid JSON" }],
+      timing: { stages: [], tasks: [], stageTime: null, first: null, last: null },
       overview,
       planTasks,
       reviews: [

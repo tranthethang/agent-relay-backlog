@@ -74,6 +74,40 @@ describe("ProjectReader", () => {
     expect((await reader().run(RUN))?.reviews[0]?.unverified[0]?.id).toBe("T1");
   });
 
+  it("skips bad event lines and reports the file once", async () => {
+    const line = (action: string, minute: number) =>
+      JSON.stringify({ ts: `2026-01-01T00:0${minute}:00.000Z`, stage: "plan", action, x: 1 });
+    const content = [line("started", 0), "not json", '{"ts":"soon"}', line("completed", 2), ""];
+    await writeFile(join(data, RUN, "events.jsonl"), content.join("\n"));
+    const detail = await reader().run(RUN);
+    expect(detail?.timing.stageTime).toBe(120_000);
+    expect(detail?.problems).toEqual([
+      { file: `${RUN}/events.jsonl`, reason: "Skipped 2 bad lines, first at line 2" },
+    ]);
+  });
+
+  it("returns null times without events.jsonl", async () => {
+    const detail = await reader().run(RUN);
+    expect(detail?.timing).toEqual({
+      stages: [],
+      tasks: [],
+      stageTime: null,
+      first: null,
+      last: null,
+    });
+    expect(detail?.problems).toEqual([]);
+  });
+
+  it("does not read events through a link that leaves .agent-relay", async () => {
+    const outside = join(dir, "events.jsonl");
+    const event = { ts: "2026-01-01T00:00:00.000Z", stage: "plan", action: "started" };
+    await writeFile(outside, JSON.stringify(event));
+    await symlink(outside, join(data, RUN, "events.jsonl"));
+    const detail = await reader().run(RUN);
+    expect(detail?.timing.first).toBeNull();
+    expect(detail?.problems.map((problem) => problem.file)).toEqual([`${RUN}/events.jsonl`]);
+  });
+
   it("does not use a task id as a path", async () => {
     await writeFile(join(data, RUN, "10-plan", "index.json"), '{"tasks":[{"id":"../../x"}]}');
     expect((await reader().run(RUN))?.planTasks).toEqual([]);

@@ -94,7 +94,40 @@ export interface Review {
   open: OpenQuestion[];
 }
 
+/** A time span. A span without an end is still open. */
+export interface Span {
+  start: string;
+  end: string | null;
+}
+
+export interface Timed {
+  spans: Span[];
+  /** Milliseconds of the finished spans, or null without one. */
+  total: number | null;
+}
+
+export interface StageTiming extends Timed {
+  stage: string;
+}
+
+export interface TaskTiming extends Timed {
+  id: string;
+  /** Files outside the plan, or null while the task has no end. */
+  extra: string[] | null;
+}
+
+export interface RunTiming {
+  stages: StageTiming[];
+  tasks: TaskTiming[];
+  /** The sum of the stage totals, or null without one. */
+  stageTime: number | null;
+  /** The time of the first and the last event. */
+  first: string | null;
+  last: string | null;
+}
+
 export interface RunDetail extends RunSummary {
+  timing: RunTiming;
   overview: string;
   planTasks: RunTask[];
   reviews: Review[];
