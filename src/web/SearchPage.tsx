@@ -10,7 +10,7 @@ import {
 import { Alert, Highlight, Status } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { FilterBar, FilterButtons, FilterInput, FilterSelect } from "./Filters.tsx";
-import { Link, useFilters } from "./router.tsx";
+import { Link, useFilters, useUrl } from "./router.tsx";
 import { fileLabel, formatDate, groupBy, plainSnippet, plural, readableName } from "./text.ts";
 
 const PAGE = 50;
@@ -48,23 +48,43 @@ export function resultUrl(projectId: string, result: SearchResult): string {
 }
 
 /** The text of the input. It goes to the address when the typing pauses. */
-function useTyped(query: string, setQuery: (query: string) => void) {
+function useTyped(
+  query: string,
+  search: string,
+  internal: { current: boolean },
+  setQuery: (query: string) => void,
+) {
   const [text, setText] = useState(query);
   const sent = useRef(query);
+  const lastSearch = useRef(search);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    // Another part of the app, such as the search dialog, changed the address.
-    if (query === sent.current) return;
+    const searchChanged = search !== lastSearch.current;
+    lastSearch.current = search;
+    if (internal.current) {
+      internal.current = false;
+      if (query === sent.current) return;
+    } else if (!searchChanged && query === sent.current) {
+      return;
+    }
+    // Another part of the app, such as the search dialog or Back, changed the address.
     clearTimeout(timer.current);
     sent.current = query;
     setText(query);
-  }, [query]);
+  }, [query, search, internal]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const type = (value: string) => {
     setText(value);
     clearTimeout(timer.current);
+    const trimmed = value.trim();
+    // Clearing (Escape or Clear button) takes effect at once.
+    if (value === "") {
+      sent.current = "";
+      setQuery("");
+      return;
+    }
     timer.current = setTimeout(() => {
-      sent.current = value.trim();
+      sent.current = trimmed;
       setQuery(sent.current);
     }, 200);
   };
@@ -108,15 +128,27 @@ function Results({ projectId, query, results }: { projectId: string; query: stri
 }
 
 export function SearchPage({ projectId, projectName, version }: PageProps) {
+  const url = useUrl();
   const [filter, setFilters] = useFilters();
+  const internal = useRef(false);
+  const updateFilters = (changes: Record<string, string>) => {
+    internal.current = true;
+    setFilters(changes);
+  };
   const query = filter("q");
   const scope = filter("in");
   const sort = filter("sort");
-  const limit = Number(filter("limit")) || PAGE;
+  const validSort = SORT_OPTIONS.some((option) => option.value === sort) ? sort : "";
+  const rawLimit = Math.trunc(Number(filter("limit")));
+  const limit = rawLimit > 0 ? Math.min(rawLimit, MOST) : PAGE;
   // Another query starts at its first page of results.
-  const [text, setText] = useTyped(query, (q) => setFilters({ q, limit: "" }));
-  const path = searchPath(projectId, query, { in: scope, sort, limit: filter("limit") });
-  const { data, error } = useData<SearchResponse>(path, version, true);
+  const [text, setText] = useTyped(query, url.search, internal, (q) =>
+    updateFilters({ q, limit: "" }),
+  );
+  const path = query
+    ? searchPath(projectId, query, { in: scope, sort, limit: filter("limit") })
+    : undefined;
+  const { data, error, loading } = useData<SearchResponse>(path, version, true);
   useTitle(query ? `“${query}”` : "Search", projectName);
 
   const all = data ? Object.values(data.counts).reduce((sum, count) => sum + count, 0) : 0;
@@ -138,7 +170,7 @@ export function SearchPage({ projectId, projectName, version }: PageProps) {
             <FilterButtons
               label="Search in"
               value={inScope ? scope : ""}
-              onChange={(value) => setFilters({ in: value, limit: "" })}
+              onChange={(value) => updateFilters({ in: value, limit: "" })}
               options={[
                 { value: "", label: "All", count: all },
                 ...SEARCH_SCOPES.map((value) => ({
@@ -151,19 +183,19 @@ export function SearchPage({ projectId, projectName, version }: PageProps) {
             <FilterSelect
               label="Sort"
               className="sm:ml-auto"
-              value={sort}
-              onChange={(value) => setFilters({ sort: value })}
+              value={validSort}
+              onChange={(value) => updateFilters({ sort: value })}
               options={SORT_OPTIONS}
             />
           </FilterBar>
         )}
       </div>
       <p role="status" className="sr-only">
-        {query && data && plural(total, "result")}
+        {query && data && !loading && plural(total, "result")}
       </p>
       {error && <Alert>{error}</Alert>}
-      {query && !data && !error && <Status />}
-      {(!query || (data && all === 0)) && (
+      {query && (!data || (loading && results.length === 0)) && !error && <Status />}
+      {(!query || (!loading && data && all === 0)) && (
         <Empty className="py-16">
           <EmptyHeader>
             <EmptyTitle className="text-base">
@@ -179,12 +211,12 @@ export function SearchPage({ projectId, projectName, version }: PageProps) {
           </EmptyHeader>
         </Empty>
       )}
-      {query && data && all > 0 && total === 0 && (
+      {query && !loading && data && all > 0 && total === 0 && (
         <Empty className="py-16">
           <EmptyHeader>
             <EmptyTitle className="text-base">No result in {inScope?.toLowerCase()}.</EmptyTitle>
           </EmptyHeader>
-          <Button variant="outline" onClick={() => setFilters({ in: "", limit: "" })}>
+          <Button variant="outline" onClick={() => updateFilters({ in: "", limit: "" })}>
             Show all results
           </Button>
         </Empty>
@@ -197,7 +229,7 @@ export function SearchPage({ projectId, projectName, version }: PageProps) {
               {results.length < MOST && (
                 <Button
                   variant="outline"
-                  onClick={() => setFilters({ limit: String(Math.min(limit + PAGE, MOST)) })}
+                  onClick={() => updateFilters({ limit: String(Math.min(limit + PAGE, MOST)) })}
                 >
                   Show more results
                 </Button>

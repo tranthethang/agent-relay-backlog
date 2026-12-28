@@ -154,12 +154,18 @@ export class ProjectReader {
     return names.filter((_, index) => found[index]);
   }
 
-  /** Runs, newest first. */
-  async runs(): Promise<RunsResponse> {
-    const problems: Problem[] = [];
+  /** Run directory names, newest first. */
+  async runNames(problems: Problem[] = []): Promise<string[]> {
     const names = await this.directories("", RUN_NAME, problems);
     // A run name starts with the date and the id, so name order is age order.
     names.reverse();
+    return names;
+  }
+
+  /** Runs, newest first. */
+  async runs(): Promise<RunsResponse> {
+    const problems: Problem[] = [];
+    const names = await this.runNames(problems);
     return { runs: await Promise.all(names.map((name) => this.summary(name))), problems };
   }
 
@@ -244,11 +250,17 @@ export class ProjectReader {
     return { name, ymd, slug, title, problems, notes, open: openQuestions(open?.open) };
   }
 
+  /** Brainstorm directory names, newest first. */
+  async brainstormNames(problems: Problem[] = []): Promise<string[]> {
+    const names = await this.directories("brainstorms", BRAINSTORM_NAME, problems);
+    names.reverse();
+    return names;
+  }
+
   /** Brainstorms, newest first. */
   async brainstorms(): Promise<BrainstormsResponse> {
     const problems: Problem[] = [];
-    const names = await this.directories("brainstorms", BRAINSTORM_NAME, problems);
-    names.reverse();
+    const names = await this.brainstormNames(problems);
     const brainstorms: BrainstormSummary[] = await Promise.all(
       names.map(async (name) => {
         const { notes: _notes, open: _open, ...summary } = await this.brainstormDetail(name);

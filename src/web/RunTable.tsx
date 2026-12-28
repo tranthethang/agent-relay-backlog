@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { matchesItem } from "../shared/query.ts";
 import type { RunsResponse, RunSummary } from "../shared/types.ts";
-import { LifecycleTag, Problems, Status } from "./common.tsx";
+import { Alert, LifecycleTag, Problems, Status } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { FilterBar, FilterButtons, FilterInput, FilterSelect } from "./Filters.tsx";
 import { isActive, STAGES, Track, type Stage } from "./relay.tsx";
@@ -191,7 +191,7 @@ export function RunTable({ projectId, projectName, version }: PageProps) {
   const lifecycles = ["", ACTIVE, "closed", "abandoned"];
   // An address can name another lifecycle, such as "planned".
   if (!lifecycles.includes(lifecycle)) lifecycles.push(lifecycle);
-  const stages = [...new Set([...STAGES, ...data.runs.map((run) => run.stage)])].filter(
+  const stages = [...new Set([...STAGES, ...data.runs.map((run) => run.stage), stage])].filter(
     (value) => value && (value === stage || data.runs.some((run) => run.stage === value)),
   );
   if (sorted) {
@@ -212,6 +212,7 @@ export function RunTable({ projectId, projectName, version }: PageProps) {
 
   return (
     <div className="grid gap-4">
+      {error && <Alert>{error}</Alert>}
       <Problems problems={data.problems} />
       <FilterBar>
         <FilterButtons

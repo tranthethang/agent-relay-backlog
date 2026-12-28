@@ -348,4 +348,85 @@ describe("detail pages", () => {
     await user.click(screen.getByRole("link", { name: "Runs" }));
     expect(rows()).toHaveLength(2);
   });
+
+  it("keeps an unknown stage from the URL visible in the dropdown", async () => {
+    history.replaceState(null, "", "/p/p?stage=unknown");
+    render(<App />);
+    await screen.findByText("No run matches these filters.");
+    const select = screen.getByLabelText<HTMLSelectElement>("Stage");
+    expect(select.value).toBe("unknown");
+  });
+
+  it("keeps current data visible when a live reload fails", async () => {
+    render(<App />);
+    await link("beta");
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("Server down")));
+    await changed();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("handles bad limit/sort in search URL and avoids stale empty state while loading", async () => {
+    history.replaceState(null, "", "/p/p/search?q=one&limit=-100&sort=bad");
+    render(<App />);
+    await link("Plan of T1");
+    expect(screen.getByLabelText<HTMLSelectElement>("Sort").value).toBe("");
+    await user.click(screen.getByRole("button", { name: "Show more results" }));
+    await waitFor(() => expect(searches.at(-1)).toBe("q=one&sort=bad&limit=100"));
+
+    // Clearing skips fetching an empty query.
+    const countBeforeClear = searches.length;
+    await user.click(screen.getByRole("textbox"));
+    await user.keyboard("{Escape}");
+    expect(location.search).toBe("?sort=bad");
+    expect(searches.length).toBe(countBeforeClear);
+  });
+
+  it("does not flash empty result for a new query while it is still loading", async () => {
+    let resolveSecond!: (res: Response) => void;
+    vi.stubGlobal("fetch", (url: string) => {
+      const { pathname, searchParams } = new URL(url, location.origin);
+      if (pathname === "/api/projects") {
+        const project = { id: "p", name: "p", path: "/p", exists: true, hasAgentRelay: true };
+        return Promise.resolve(Response.json({ projects: [project] }));
+      }
+      if (searchParams.get("q") === "none") {
+        return Promise.resolve(
+          Response.json({
+            results: [],
+            total: 0,
+            counts: { title: 0, plan: 0, report: 0, review: 0, notes: 0 },
+          }),
+        );
+      }
+      return new Promise<Response>((resolve) => {
+        resolveSecond = resolve;
+      });
+    });
+    history.replaceState(null, "", "/p/p/search?q=none");
+    render(<App />);
+    await screen.findByText("No result for “none”.");
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    await user.clear(input);
+    await user.type(input, "found");
+    await waitFor(() => expect(location.search).toBe("?q=found"));
+    expect(screen.queryByText("No result for “found”.")).toBeNull();
+    resolveSecond(
+      Response.json({
+        results: [
+          {
+            kind: "run",
+            name: summary("alpha").name,
+            title: "alpha",
+            scope: "plan",
+            file: "10-plan/T1.md",
+            snippet: "found it",
+          },
+        ],
+        total: 1,
+        counts: { title: 0, plan: 1, report: 0, review: 0, notes: 0 },
+      }),
+    );
+    await link("Plan of T1");
+  });
 });

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { matchesItem } from "../shared/query.ts";
 import type { BrainstormResponse, BrainstormsResponse } from "../shared/types.ts";
-import { Copyable, Problems, Questions, Status, useAnchor } from "./common.tsx";
+import { Alert, Copyable, Problems, Questions, Status, useAnchor } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { FilterInput, FilterSelect } from "./Filters.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -24,6 +24,7 @@ export function BrainstormList({ projectId, projectName, version }: PageProps) {
   if (!data) return <Status error={error} />;
   const all = data.brainstorms;
   const sort = filter("sort");
+  const validSort = SORT_OPTIONS.some((option) => option.value === sort) ? sort : "";
   const items = all.filter((item) => matchesItem(item, filter("q")));
   if (sort === "started") items.reverse();
   if (sort === "title") items.sort((a, b) => readableTitle(a).localeCompare(readableTitle(b)));
@@ -37,7 +38,7 @@ export function BrainstormList({ projectId, projectName, version }: PageProps) {
           <div className="flex w-full gap-2 sm:w-auto">
             <FilterSelect
               label="Sort"
-              value={sort}
+              value={validSort}
               onChange={(value) => setFilters({ sort: value })}
               options={SORT_OPTIONS}
             />
@@ -50,6 +51,7 @@ export function BrainstormList({ projectId, projectName, version }: PageProps) {
           </div>
         )}
       </div>
+      {error && <Alert>{error}</Alert>}
       <Problems problems={data.problems} />
       <p role="status" className="sr-only">
         {plural(items.length, "brainstorm")} shown
@@ -151,6 +153,7 @@ export function BrainstormPage(props: PageProps & { name: string }) {
           <time className="text-muted-foreground tabular-nums">{formatDate(brainstorm.ymd)}</time>
           <Copyable value={`brainstorms/${brainstorm.name}`} label="Copy brainstorm path" />
         </div>
+        {error && <Alert>{error}</Alert>}
         <Problems problems={brainstorm.problems} />
       </header>
       <div className="grid gap-10 pt-8 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14">

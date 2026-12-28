@@ -151,7 +151,7 @@ export function Header({ section, ...props }: ProjectMenuProps & { section?: str
   );
   return (
     <header className="sticky top-0 z-30 border-b bg-card">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 h-(--header) sm:flex-nowrap sm:px-6 sm:py-0">
+      <div className="mx-auto flex min-h-(--header) max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 sm:flex-nowrap sm:px-6 sm:py-0">
         <Link to="/" className="flex h-8 items-center gap-2 font-bold whitespace-nowrap max-sm:min-w-6">
           <Mark />
           <span className="max-sm:sr-only">atry-backlog</span>

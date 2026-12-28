@@ -36,18 +36,48 @@ export interface SearchOptions {
 type Scored = SearchResult & { score: number };
 
 const HEADING = /^\s{0,3}#{1,6}\s/;
-const BLOCK_START = /^\s*(?:[-*+]|\d+\.|\||```)/;
+const BLOCK_START = /^\s*(?:[-*+]\s|\d+\.\s|\|)/;
+const FENCE = /^\s*(```+|~~~+)/;
+const QUOTE = /^\s*>\s?/;
+const TABLE_SEP = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
 
 /** Join the lines of each paragraph, so that a phrase matches across a line break. */
 function passages(markdown: string): string[] {
   const found: string[] = [];
   let open = false;
-  for (const line of markdown.normalize("NFC").split("\n")) {
+  let fence = "";
+  let inQuote = false;
+  for (const raw of markdown.normalize("NFC").split("\n")) {
+    const fenceMatch = FENCE.exec(raw);
+    if (fenceMatch) {
+      const marker = fenceMatch[1]![0]!;
+      if (!fence) fence = marker;
+      else if (fence === marker) fence = "";
+      open = false;
+      inQuote = false;
+      continue;
+    }
+    if (fence) {
+      const code = raw.replace(/\s+/g, " ").trim();
+      if (code) found.push(code);
+      continue;
+    }
+    if (TABLE_SEP.test(raw)) {
+      open = false;
+      inQuote = false;
+      continue;
+    }
+    const quoted = QUOTE.test(raw);
+    const line = quoted ? raw.replace(QUOTE, "") : raw;
     const text = line.replace(/\s+/g, " ").trim();
     const heading = HEADING.test(line);
-    if (open && text && !heading && !BLOCK_START.test(line)) found[found.length - 1] += ` ${text}`;
-    else if (text) found.push(text);
+    if (open && text && quoted === inQuote && !heading && !BLOCK_START.test(line)) {
+      found[found.length - 1] += ` ${text}`;
+    } else if (text) {
+      found.push(text);
+    }
     open = text !== "" && !heading;
+    inQuote = open && quoted;
   }
   return found;
 }
@@ -91,17 +121,32 @@ const brainstormSections = (item: BrainstormDetail): Section[] => [
 
 /** The part of a passage around its first match. */
 function snippet(passage: string, terms: string[]): string {
-  const folded = fold(passage);
-  const at = Math.min(...terms.map((term) => folded.indexOf(term)).filter((index) => index >= 0));
+  const chars = [...passage];
+  let folded = "";
+  const origin: number[] = [];
+  chars.forEach((char, index) => {
+    const part = fold(char);
+    folded += part;
+    for (let unit = 0; unit < part.length; unit++) origin.push(index);
+  });
+  const foldedAt = Math.min(
+    ...terms.map((term) => folded.indexOf(term)).filter((index) => index >= 0),
+  );
+  const at = origin[foldedAt] ?? 0;
   let start = Math.max(0, at - SNIPPET_LENGTH / 4);
   // Start at a word.
-  if (start > 0) start = Math.min(at, passage.indexOf(" ", start) + 1 || at);
-  const part = passage.slice(start, start + SNIPPET_LENGTH).trim();
-  return `${start > 0 ? "…" : ""}${part}${passage.length > start + SNIPPET_LENGTH ? "…" : ""}`;
+  if (start > 0) {
+    const space = chars.indexOf(" ", start);
+    start = space >= 0 && space + 1 <= at ? space + 1 : at;
+  }
+  const part = chars.slice(start, start + SNIPPET_LENGTH).join("").trim();
+  return `${start > 0 ? "…" : ""}${part}${chars.length > start + SNIPPET_LENGTH ? "…" : ""}`;
 }
 
-const startsWord = (folded: string, term: string): boolean =>
-  ` ${folded}`.replace(/[^\p{L}\p{N}]/gu, " ").includes(` ${term.replace(/[^\p{L}\p{N}]/gu, " ").trim()}`);
+const startsWord = (folded: string, term: string): boolean => {
+  const clean = term.replace(/[^\p{L}\p{N}]/gu, " ").trim();
+  return clean !== "" && ` ${folded}`.replace(/[^\p{L}\p{N}]/gu, " ").includes(` ${clean}`);
+};
 
 /**
  * The best passage of a section, or undefined when the section does not match.
@@ -144,7 +189,9 @@ function searchItem(
   const title = fold(item.title);
   for (const section of sections) {
     // A heading that only repeats the title is not another match.
-    const own = section.passages.filter((passage) => fold(passage.replace(HEADING, "").trim()) !== title);
+    const own = section.passages.filter(
+      (passage) => !(HEADING.test(passage) && fold(passage.replace(HEADING, "").trim()) === title),
+    );
     const match = best({ ...section, passages: own }, query);
     if (match) results.push({ ...base, scope: section.scope, file: section.file, ...match });
   }
@@ -174,12 +221,15 @@ export async function search(
   const query = parseQuery(text);
   if (query.terms.length === 0) return { results: [], total: 0, counts };
 
-  const [{ runs }, { brainstorms }] = await Promise.all([reader.runs(), reader.brainstorms()]);
-  const inRuns = await mapSome(runs, async ({ name }) => {
+  const [runNames, brainstormNames] = await Promise.all([
+    reader.runNames(),
+    reader.brainstormNames(),
+  ]);
+  const inRuns = await mapSome(runNames, async (name) => {
     const run = await reader.run(name);
     return run ? searchItem("run", run, runSections(run), text, query) : [];
   });
-  const inBrainstorms = await mapSome(brainstorms, async ({ name }) => {
+  const inBrainstorms = await mapSome(brainstormNames, async (name) => {
     const item = await reader.brainstorm(name);
     return item ? searchItem("brainstorm", item, brainstormSections(item), text, query) : [];
   });
@@ -187,8 +237,16 @@ export async function search(
   // The counts are for every scope, so that the page can show what each filter gives.
   for (const result of all) counts[result.scope]++;
   const found = scope ? all.filter((result) => result.scope === scope) : all;
-  // Both kinds of names start with the date. The sort is stable, so equal results stay in file order.
-  const age = (a: Scored, b: Scored) => a.name.slice(0, 8).localeCompare(b.name.slice(0, 8));
+  // Both kinds of names start with the date; runs also have a timestamp id.
+  // The sort is stable, so equal results (such as files in one run) stay in file order.
+  const age = (a: Scored, b: Scored) => {
+    const day = a.name.slice(0, 8).localeCompare(b.name.slice(0, 8));
+    if (day !== 0) return day;
+    if (a.kind === "run" && b.kind === "run" && a.name !== b.name) {
+      return a.name.slice(9, 20).localeCompare(b.name.slice(9, 20));
+    }
+    return 0;
+  };
   if (sort === "oldest") found.sort(age);
   else if (sort === "newest") found.sort((a, b) => age(b, a));
   else found.sort((a, b) => b.score - a.score || age(b, a));
@@ -216,12 +274,13 @@ export async function handleSearch(
   }
   try {
     const reader = new ProjectReader((await registry.get(id)).path);
-    const limit = Math.trunc(Number(params.get("limit"))) || RESULT_LIMIT;
+    const rawLimit = Math.trunc(Number(params.get("limit")));
+    const limit = rawLimit > 0 ? Math.min(rawLimit, MAX_LIMIT) : RESULT_LIMIT;
     // An unknown filter is ignored, as an address can come from another version.
     const options: SearchOptions = {
       scope: oneOf(SEARCH_SCOPES, params.get("in")),
       sort: oneOf(SEARCH_SORTS, params.get("sort")),
-      limit: Math.min(Math.max(limit, 1), MAX_LIMIT),
+      limit,
     };
     return { status: 200, body: await search(reader, params.get("q") ?? "", options) };
   } catch (error) {

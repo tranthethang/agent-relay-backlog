@@ -143,7 +143,65 @@ describe("search", () => {
       (await (await fetch(`${base}/p/search?${query}`)).json()) as { results: unknown[]; total: number };
     expect((await get("q=many&limit=2")).results).toHaveLength(2);
     expect((await get("q=many&in=plan")).total).toBe(0);
-    // Unknown values are ignored.
+    // Unknown and non-positive values are ignored.
     expect((await get("q=many&in=bad&sort=bad&limit=bad")).results).toHaveLength(RESULT_LIMIT);
+    expect((await get("q=many&limit=-100")).results).toHaveLength(RESULT_LIMIT);
+    expect((await get("q=many&limit=0.5")).results).toHaveLength(RESULT_LIMIT);
+  });
+
+  it("handles code blocks, blockquotes, wrapped flags, and emoji snippets", async () => {
+    const plan = join(dir, ".agent-relay", OLD, "10-plan");
+    await writeFile(
+      join(plan, "T2.md"),
+      [
+        "```ts",
+        "const first = 1;",
+        "const second = 2;",
+        "```",
+        "AfterFence",
+        "",
+        "Pass the",
+        "--no-verify flag.",
+        "",
+        "Use the",
+        "**close gate** now.",
+        "",
+        "> quote line",
+        "> continues here",
+        "",
+        "colA | colB",
+        "--- | ---",
+        "val1 | val2",
+      ].join("\n"),
+    );
+    expect(await files('"1; const second"')).toEqual([]);
+    expect(await files('"AfterFence"')).toEqual(["10-plan/T2.md"]);
+    expect(await files('"Pass the --no-verify"')).toEqual(["10-plan/T2.md"]);
+    expect(await files('"Use the **close"')).toEqual(["10-plan/T2.md"]);
+    expect(await files('"quote line continues"')).toEqual(["10-plan/T2.md"]);
+    expect(await files('"--- | --- val1"')).toEqual([]);
+
+    await writeFile(join(plan, "T3.md"), `${"⚠️ ".repeat(160)}TARGET_EMOJI is here.\n`);
+    const emoji = await find("TARGET_EMOJI");
+    expect(emoji.results[0]?.snippet).toContain("TARGET_EMOJI");
+
+    await writeFile(join(plan, "T4.md"), `ROCKET_START ${"🚀".repeat(120)}\n`);
+    const rocket = (await find("ROCKET_START")).results[0]?.snippet ?? "";
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(rocket)).toBe(false);
+  });
+
+  it("orders same-day runs chronologically for oldest sort and ignores symbol-only word bonus", async () => {
+    const earlier = "20260201-1769904001-earlier";
+    const later = "20260201-1769904099-later";
+    await mkdir(join(dir, ".agent-relay", earlier, "10-plan"), { recursive: true });
+    await mkdir(join(dir, ".agent-relay", later, "10-plan"), { recursive: true });
+    await writeFile(join(dir, ".agent-relay", earlier, "run.json"), '{"title":"SameDay Earlier"}');
+    await writeFile(join(dir, ".agent-relay", later, "run.json"), '{"title":"SameDay Later"}');
+    const oldest = await find("SameDay", { sort: "oldest" });
+    expect(oldest.results.map((r) => r.name)).toEqual([earlier, later]);
+
+    await writeFile(join(dir, ".agent-relay", earlier, "10-plan", "overview.md"), "foo===bar\n\nalpha\n");
+    const sym = await find("=== alpha");
+    expect(sym.results[0]?.snippet).toBe("alpha");
   });
 });

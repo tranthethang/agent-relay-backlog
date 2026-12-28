@@ -47,7 +47,7 @@ export function FilterInput({ label, value, onChange, className, autoFocus }: Fi
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") onChange("");
+          if (event.key === "Escape" && value) onChange("");
         }}
       />
       {value && (

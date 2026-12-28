@@ -59,6 +59,8 @@ export function useTitle(...parts: (string | undefined)[]): void {
 export interface Loaded<T> {
   data?: T;
   error?: string;
+  /** True while loading a new path that is not yet in the cache. */
+  loading?: boolean;
 }
 
 const CACHE_SIZE = 30;
@@ -71,15 +73,17 @@ export const DataCache = createContext<Map<string, unknown> | undefined>(undefin
 
 /**
  * Load a path, and load it again when version changes.
- * The old data stays on screen during a reload, so the scroll position stays.
+ * The old data stays on screen during a reload (even if the reload fails), so the scroll position stays.
  * With keep, the data of the last path also stays until the new data arrives.
  */
-export function useData<T>(path: string, version: number, keep = false): Loaded<T> {
+export function useData<T>(path: string | undefined, version: number, keep = false): Loaded<T> {
   const cache = useContext(DataCache);
   const [state, setState] = useState<Loaded<T> & { path?: string }>({});
   useEffect(() => {
+    if (!path) return;
     let stale = false;
-    request<T>(path).then(
+    const controller = new AbortController();
+    request<T>(path, { signal: controller.signal }).then(
       (data) => {
         if (stale) return;
         cache?.delete(path);
@@ -87,13 +91,23 @@ export function useData<T>(path: string, version: number, keep = false): Loaded<
         if (cache && cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
         setState({ path, data });
       },
-      (error: Error) => !stale && setState({ path, error: error.message }),
+      (error: Error) => {
+        if (stale || error.name === "AbortError") return;
+        setState((prev) => ({
+          path,
+          data: prev.path === path ? prev.data : (cache?.get(path) as T | undefined),
+          error: error.message,
+        }));
+      },
     );
     return () => {
       stale = true;
+      controller.abort();
     };
   }, [path, version, cache]);
-  if (state.path === path) return state;
+  if (!path) return {};
+  if (state.path === path) return { data: state.data, error: state.error, loading: false };
   const cached = cache?.get(path) as T | undefined;
-  return cached ? { data: cached } : keep ? state : {};
+  if (cached !== undefined) return { data: cached, loading: false };
+  return keep ? { data: state.data, loading: true } : { loading: true };
 }

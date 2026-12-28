@@ -49,14 +49,16 @@ function useFileMatches(projectId: string, query: string): SearchResult[] {
       return;
     }
     let stale = false;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      request<SearchResponse>(searchPath(projectId, query)).then(
+      request<SearchResponse>(searchPath(projectId, query), { signal: controller.signal }).then(
         (data) => !stale && setResults(data.results.filter((result) => result.file)),
-        () => !stale && setResults([]),
+        (error: Error) => !stale && error.name !== "AbortError" && setResults([]),
       );
     }, 150);
     return () => {
       stale = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [projectId, query]);

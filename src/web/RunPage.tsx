@@ -12,6 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Finding, Review, RunDetail, RunResponse, RunTask } from "../shared/types.ts";
 import {
+  Alert,
   Copyable,
   Inline,
   LifecycleTag,
@@ -400,6 +401,7 @@ export function RunPage(props: PageProps & { name: string }) {
           <time className="text-muted-foreground tabular-nums">{formatDate(run.ymd)}</time>
           <Copyable value={run.name} label="Copy run name" />
         </div>
+        {error && <Alert>{error}</Alert>}
         <Problems problems={run.problems} />
       </header>
       <div className="my-8">
