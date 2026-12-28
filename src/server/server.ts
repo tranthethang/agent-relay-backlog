@@ -1,6 +1,8 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
+import { handleProjects } from "./projects-api.ts";
+import { defaultRegistryPath, Registry } from "./registry.ts";
 
 export const HOST = "127.0.0.1";
 export const DEFAULT_PORT = 4747;
@@ -22,6 +24,8 @@ const TYPES: Record<string, string> = {
 export interface ServerOptions {
   /** Directory with the built web app. */
   webRoot: string;
+  /** Project list file. Default: ~/.agent-relay/projects.json. */
+  registryPath?: string;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -78,6 +82,7 @@ async function serveStatic(webRoot: string, pathname: string, res: ServerRespons
 }
 
 export function createAppServer(options: ServerOptions): Server {
+  const registry = new Registry(options.registryPath ?? defaultRegistryPath());
   return createServer((req, res) => {
     const handle = async (): Promise<void> => {
       if (!isLocalRequest(req)) {
@@ -87,6 +92,7 @@ export function createAppServer(options: ServerOptions): Server {
       // Join by hand so that a path such as "//x" is not read as a host.
       const { pathname } = new URL(`http://${HOST}${req.url?.startsWith("/") ? req.url : "/"}`);
       if (pathname === "/api" || pathname.startsWith("/api/")) {
+        if (await handleProjects(registry, req, res, pathname)) return;
         sendJson(res, 404, { error: "Not found" });
         return;
       }
