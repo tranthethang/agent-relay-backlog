@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, resolve, sep } from "node:path";
 import { handleProjects } from "./projects-api.ts";
 import { defaultRegistryPath, Registry } from "./registry.ts";
+import { handleRuns } from "./runs-api.ts";
 
 export const HOST = "127.0.0.1";
 export const DEFAULT_PORT = 4747;
@@ -93,7 +94,9 @@ export function createAppServer(options: ServerOptions): Server {
       const { pathname } = new URL(`http://${HOST}${req.url?.startsWith("/") ? req.url : "/"}`);
       if (pathname === "/api" || pathname.startsWith("/api/")) {
         if (await handleProjects(registry, req, res, pathname)) return;
-        sendJson(res, 404, { error: "Not found" });
+        const result = await handleRuns(registry, req.method ?? "GET", pathname);
+        if (result) sendJson(res, result.status, result.body);
+        else sendJson(res, 404, { error: "Not found" });
         return;
       }
       if (req.method !== "GET" && req.method !== "HEAD") {

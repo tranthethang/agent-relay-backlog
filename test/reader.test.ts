@@ -1,0 +1,63 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MAX_FILE_SIZE, ProjectReader } from "../src/server/reader.ts";
+
+const RUN = "20260101-1767225600-some-run";
+
+let dir: string;
+let data: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "atry-reader-"));
+  data = join(dir, "project", ".agent-relay");
+  await mkdir(join(data, RUN, "10-plan"), { recursive: true });
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const reader = () => new ProjectReader(join(dir, "project"));
+
+describe("ProjectReader", () => {
+  it("returns empty lists without .agent-relay", async () => {
+    const none = new ProjectReader(dir);
+    expect(await none.runs()).toEqual({ runs: [], problems: [] });
+    expect(await none.brainstorms()).toEqual({ brainstorms: [], problems: [] });
+    expect(await none.run(RUN)).toBeUndefined();
+  });
+
+  it("does not read through a link that leaves .agent-relay", async () => {
+    const outside = join(dir, "outside");
+    await mkdir(join(outside, "10-plan"), { recursive: true });
+    await writeFile(join(outside, "10-plan", "overview.md"), "secret");
+    await writeFile(join(outside, "run.json"), '{"title":"secret"}');
+    await symlink(outside, join(data, "20260102-1767312000-linked-run"));
+    await symlink(join(outside, "run.json"), join(data, RUN, "run.json"));
+    await symlink(join(outside, "10-plan", "overview.md"), join(data, RUN, "10-plan", "overview.md"));
+    await symlink(outside, join(data, RUN, "20-implement"));
+
+    const list = await reader().runs();
+    expect(list.runs.map((run) => run.name)).toEqual([RUN]);
+    const detail = await reader().run(RUN);
+    expect(JSON.stringify([list, detail])).not.toContain("secret");
+    expect(detail?.problems.map((problem) => problem.file)).toContain(`${RUN}/10-plan/overview.md`);
+    expect(await reader().run("20260102-1767312000-linked-run")).toBeUndefined();
+  });
+
+  it("reports a file larger than the limit", async () => {
+    await writeFile(join(data, RUN, "10-plan", "overview.md"), "a".repeat(MAX_FILE_SIZE + 1));
+    const detail = await reader().run(RUN);
+    expect(detail?.overview).toBe("");
+    expect(detail?.problems).toEqual([
+      { file: `${RUN}/10-plan/overview.md`, reason: "Larger than 2 MB" },
+    ]);
+  });
+
+  it("does not use a task id as a path", async () => {
+    await writeFile(join(data, RUN, "10-plan", "index.json"), '{"tasks":[{"id":"../../x"}]}');
+    expect((await reader().run(RUN))?.planTasks).toEqual([]);
+  });
+});

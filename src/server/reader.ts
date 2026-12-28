@@ -1,0 +1,265 @@
+/**
+ * Read one project's .agent-relay directory. This module never writes.
+ * Every path is resolved, and a path that leaves .agent-relay is not read.
+ */
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { join, sep } from "node:path";
+import type {
+  BrainstormDetail,
+  BrainstormSummary,
+  BrainstormsResponse,
+  Claim,
+  Finding,
+  OpenQuestion,
+  Problem,
+  Review,
+  RunDetail,
+  RunsResponse,
+  RunSummary,
+  RunTask,
+  TaskState,
+} from "../shared/types.ts";
+
+export const MAX_FILE_SIZE = 2 * 1024 * 1024;
+
+const RUN_NAME = /^(\d{8})-(\d{10,11})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const BRAINSTORM_NAME = /^(\d{8})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const TASK_ID = /^T\d+$/;
+const REVIEW_FILE = /^(\d+)\.(md|json)$/;
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const objects = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isObject) : []);
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+
+const taskNumber = (id: string): number => Number(id.slice(1));
+
+function reason(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code ? `Cannot read (${code})` : (error as Error).message;
+}
+
+const isMissing = (error: unknown): boolean =>
+  ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+function openQuestions(value: unknown): OpenQuestion[] {
+  return objects(value).map((item) => ({
+    q: text(item.q),
+    a: text(item.a),
+    b: text(item.b),
+    need: text(item.need),
+  }));
+}
+
+export class ProjectReader {
+  private readonly root: string;
+
+  constructor(projectPath: string) {
+    this.root = join(projectPath, ".agent-relay");
+  }
+
+  /** The real path of a file or directory inside .agent-relay. Throws when it leaves. */
+  private async resolve(path: string): Promise<string> {
+    const root = await realpath(this.root);
+    const real = await realpath(join(this.root, path));
+    if (real !== root && !real.startsWith(root + sep)) {
+      throw new Error("Points outside .agent-relay");
+    }
+    return real;
+  }
+
+  /** Content of a file, or "" when it is missing or cannot be read. */
+  async readText(path: string, problems: Problem[]): Promise<string> {
+    try {
+      const real = await this.resolve(path);
+      const info = await stat(real);
+      if (!info.isFile()) throw new Error("Not a regular file");
+      if (info.size > MAX_FILE_SIZE) throw new Error("Larger than 2 MB");
+      return await readFile(real, "utf8");
+    } catch (error) {
+      if (!isMissing(error)) problems.push({ file: path, reason: reason(error) });
+      return "";
+    }
+  }
+
+  private async readJson(path: string, problems: Problem[]): Promise<Json | undefined> {
+    const content = await this.readText(path, problems);
+    if (!content) return undefined;
+    try {
+      const value: unknown = JSON.parse(content);
+      if (isObject(value)) return value;
+      problems.push({ file: path, reason: "Not a JSON object" });
+    } catch (error) {
+      problems.push({ file: path, reason: `Invalid JSON: ${(error as Error).message}` });
+    }
+    return undefined;
+  }
+
+  /** Names in a directory, or [] when it is missing or cannot be read. */
+  async list(path: string, problems: Problem[]): Promise<string[]> {
+    try {
+      return (await readdir(await this.resolve(path))).sort();
+    } catch (error) {
+      if (!isMissing(error)) problems.push({ file: path || ".", reason: reason(error) });
+      return [];
+    }
+  }
+
+  /** True for a directory inside .agent-relay. */
+  private async isDirectory(path: string): Promise<boolean> {
+    try {
+      return (await stat(await this.resolve(path))).isDirectory();
+    } catch {
+      return false;
+    }
+  }
+
+  private async summary(name: string): Promise<RunSummary> {
+    const [, ymd = "", id = "", slug = ""] = RUN_NAME.exec(name) ?? [];
+    const problems: Problem[] = [];
+    const run = await this.readJson(`${name}/run.json`, problems);
+    const state = isObject(run?.state) ? run.state : {};
+    const tasks: TaskState[] = objects(state.tasks).map((task) => ({
+      id: text(task.id),
+      status: text(task.status),
+    }));
+    return {
+      name,
+      ymd,
+      id,
+      slug,
+      title: text(run?.title) || slug,
+      lifecycle: text(state.lifecycle),
+      stage: text(state.stage),
+      approved: state.approved === true,
+      tasks,
+      problems,
+    };
+  }
+
+  private async directories(path: string, pattern: RegExp, problems: Problem[]) {
+    const names = (await this.list(path, problems)).filter((name) => pattern.test(name));
+    const found = await Promise.all(
+      names.map((name) => this.isDirectory(path ? `${path}/${name}` : name)),
+    );
+    return names.filter((_, index) => found[index]);
+  }
+
+  /** Runs, newest first. */
+  async runs(): Promise<RunsResponse> {
+    const problems: Problem[] = [];
+    const names = await this.directories("", RUN_NAME, problems);
+    // A run name starts with the date and the id, so name order is age order.
+    names.reverse();
+    return { runs: await Promise.all(names.map((name) => this.summary(name))), problems };
+  }
+
+  async run(name: string): Promise<RunDetail | undefined> {
+    if (!RUN_NAME.test(name) || !(await this.isDirectory(name))) return undefined;
+    const summary = await this.summary(name);
+    const { problems } = summary;
+    const overview = await this.readText(`${name}/10-plan/overview.md`, problems);
+    const index = await this.readJson(`${name}/10-plan/index.json`, problems);
+    const planned = new Map(objects(index?.tasks).map((task) => [text(task.id), task]));
+    const status = new Map(summary.tasks.map((task) => [task.id, task.status]));
+    const files = [
+      ...(await this.list(`${name}/10-plan`, problems)),
+      ...(await this.list(`${name}/20-implement`, problems)),
+    ];
+    const ids = [...new Set([...planned.keys(), ...status.keys(), ...files.map(stem)])]
+      .filter((id) => TASK_ID.test(id))
+      .sort((a, b) => taskNumber(a) - taskNumber(b));
+    const planTasks: RunTask[] = [];
+    for (const id of ids) {
+      const task = planned.get(id);
+      planTasks.push({
+        id,
+        title: text(task?.title),
+        status: status.get(id) ?? "",
+        deps: strings(task?.deps),
+        files: strings(task?.files),
+        plan: await this.readText(`${name}/10-plan/${id}.md`, problems),
+        report: await this.readText(`${name}/20-implement/${id}.md`, problems),
+      });
+    }
+    const reviews = [
+      ...(await this.reviews(name, "self", problems)),
+      ...(await this.reviews(name, "cross", problems)),
+    ];
+    return { ...summary, overview, planTasks, reviews };
+  }
+
+  private async reviews(name: string, kind: Review["kind"], problems: Problem[]) {
+    const folder = `${name}/${kind === "self" ? "30-self-review" : "40-cross-review"}`;
+    const files = (await this.list(folder, problems)).filter((file) => REVIEW_FILE.test(file));
+    const reviews: Review[] = [];
+    for (const round of [...new Set(files.map(stem))]) {
+      const data = await this.readJson(`${folder}/${round}.json`, problems);
+      reviews.push({
+        kind,
+        round,
+        markdown: await this.readText(`${folder}/${round}.md`, problems),
+        tool: text(data?.tool),
+        model: text(data?.model),
+        findings: objects(data?.findings).map(
+          (item): Finding => ({
+            id: text(item.id),
+            severity: text(item.severity),
+            file: text(item.file),
+            line: typeof item.line === "number" ? item.line : null,
+            status: text(item.status),
+            evidence: text(item.evidence),
+          }),
+        ),
+        unverified: objects(data?.unverified).map(
+          (item): Claim => ({
+            id: text(item.id),
+            claim: text(item.claim),
+            status: text(item.status),
+            evidence: text(item.evidence),
+          }),
+        ),
+        open: openQuestions(data?.open),
+      });
+    }
+    return reviews;
+  }
+
+  private async brainstormDetail(name: string): Promise<BrainstormDetail> {
+    const [, ymd = "", slug = ""] = BRAINSTORM_NAME.exec(name) ?? [];
+    const problems: Problem[] = [];
+    const notes = await this.readText(`brainstorms/${name}/notes.md`, problems);
+    const open = await this.readJson(`brainstorms/${name}/open.json`, problems);
+    const title = /^#\s+(.+)$/m.exec(notes)?.[1]?.trim() || slug;
+    return { name, ymd, slug, title, problems, notes, open: openQuestions(open?.open) };
+  }
+
+  /** Brainstorms, newest first. */
+  async brainstorms(): Promise<BrainstormsResponse> {
+    const problems: Problem[] = [];
+    const names = await this.directories("brainstorms", BRAINSTORM_NAME, problems);
+    names.reverse();
+    const brainstorms: BrainstormSummary[] = await Promise.all(
+      names.map(async (name) => {
+        const { notes: _notes, open: _open, ...summary } = await this.brainstormDetail(name);
+        return summary;
+      }),
+    );
+    return { brainstorms, problems };
+  }
+
+  async brainstorm(name: string): Promise<BrainstormDetail | undefined> {
+    if (!BRAINSTORM_NAME.test(name) || !(await this.isDirectory(`brainstorms/${name}`))) {
+      return undefined;
+    }
+    return this.brainstormDetail(name);
+  }
+}
+
+function stem(file: string): string {
+  return file.replace(/\.[^.]*$/, "");
+}

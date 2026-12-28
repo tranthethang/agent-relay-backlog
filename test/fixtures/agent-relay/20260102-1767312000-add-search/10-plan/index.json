@@ -1,0 +1,1 @@
+{"schema": 1, "tasks": [{"id": "T1", "title": "Build search", "deps": [], "files": ["src/search.ts"], "path": "10-plan/T1.md"}]}

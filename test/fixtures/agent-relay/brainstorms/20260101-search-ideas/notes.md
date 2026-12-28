@@ -1,0 +1,3 @@
+# Search ideas
+
+Notes.

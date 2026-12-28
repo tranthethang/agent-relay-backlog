@@ -22,3 +22,111 @@ export interface ProjectResponse {
 export interface ErrorResponse {
   error: string;
 }
+
+/** A file that could not be read or parsed. The path is relative to .agent-relay. */
+export interface Problem {
+  file: string;
+  reason: string;
+}
+
+export interface TaskState {
+  id: string;
+  status: string;
+}
+
+export interface RunSummary {
+  /** Directory name. */
+  name: string;
+  ymd: string;
+  id: string;
+  slug: string;
+  title: string;
+  lifecycle: string;
+  stage: string;
+  approved: boolean;
+  tasks: TaskState[];
+  problems: Problem[];
+}
+
+export interface RunTask {
+  id: string;
+  title: string;
+  status: string;
+  deps: string[];
+  files: string[];
+  /** Markdown of 10-plan/T<n>.md. */
+  plan: string;
+  /** Markdown of 20-implement/T<n>.md. */
+  report: string;
+}
+
+export interface Finding {
+  id: string;
+  severity: string;
+  file: string;
+  line: number | null;
+  status: string;
+  evidence: string;
+}
+
+export interface Claim {
+  id: string;
+  claim: string;
+  status: string;
+  evidence: string;
+}
+
+export interface OpenQuestion {
+  q: string;
+  a: string;
+  b: string;
+  need: string;
+}
+
+export interface Review {
+  kind: "self" | "cross";
+  round: string;
+  markdown: string;
+  tool: string;
+  model: string;
+  findings: Finding[];
+  unverified: Claim[];
+  open: OpenQuestion[];
+}
+
+export interface RunDetail extends RunSummary {
+  overview: string;
+  planTasks: RunTask[];
+  reviews: Review[];
+}
+
+export interface BrainstormSummary {
+  name: string;
+  ymd: string;
+  slug: string;
+  title: string;
+  problems: Problem[];
+}
+
+export interface BrainstormDetail extends BrainstormSummary {
+  notes: string;
+  open: OpenQuestion[];
+}
+
+export interface RunsResponse {
+  runs: RunSummary[];
+  problems: Problem[];
+}
+
+export interface RunResponse {
+  run: RunDetail;
+}
+
+export interface BrainstormsResponse {
+  brainstorms: BrainstormSummary[];
+  problems: Problem[];
+}
+
+export interface BrainstormResponse {
+  brainstorm: BrainstormDetail;
+}
