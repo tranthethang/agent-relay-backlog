@@ -1,4 +1,5 @@
 /** Markdown from project files. It is untrusted: no raw HTML, and nothing loads by itself. */
+import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -18,9 +19,15 @@ const components: Components = {
   a: ({ href, children }) => external(href, children),
   // An image would make a request to another host, so it is a link.
   img: ({ src, alt }) => external(typeof src === "string" ? src : undefined, alt || "image"),
+  // The page has the only h1.
+  h1: "h2",
+  h2: "h3",
+  h3: "h4",
+  h4: "h5",
+  h5: "h6",
 };
 
-export function Markdown({ children }: { children: string }) {
+export const Markdown = memo(function Markdown({ children }: { children: string }) {
   return (
     <div className="markdown">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
@@ -28,4 +35,4 @@ export function Markdown({ children }: { children: string }) {
       </ReactMarkdown>
     </div>
   );
-}
+});

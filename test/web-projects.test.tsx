@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectStatus } from "../src/shared/types.ts";
+import "./web-dom.ts";
 import { App } from "../src/web/App.tsx";
 
 const status = (id: string, extra: Partial<ProjectStatus> = {}): ProjectStatus => ({
@@ -51,6 +52,11 @@ afterEach(() => {
 
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 const user = userEvent.setup();
+const openMenu = async () => user.click(await screen.findByRole("button", { name: /^Project: / }));
+const choose = async (name: string, role = "menuitem") => {
+  await openMenu();
+  await user.click(await screen.findByRole(role, { name }));
+};
 
 describe("project management", () => {
   it("opens the last used project from /", async () => {
@@ -64,7 +70,7 @@ describe("project management", () => {
     history.replaceState(null, "", "/p/beta");
     render(<App />);
     await heading("beta");
-    await user.selectOptions(screen.getByLabelText("Project"), "alpha");
+    await choose("alpha", "menuitemradio");
     await heading("alpha");
     expect(location.pathname).toBe("/p/alpha");
   });
@@ -73,8 +79,8 @@ describe("project management", () => {
     projects = [];
     render(<App />);
     await screen.findByText(/No project yet/);
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+    await user.click(screen.getByRole("button", { name: "Add project" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Name")));
     await user.keyboard("Gamma");
     await user.tab();
     await user.keyboard("relative{Enter}");
@@ -89,8 +95,8 @@ describe("project management", () => {
     history.replaceState(null, "", "/p/alpha");
     render(<App />);
     await heading("alpha");
-    await user.click(screen.getByRole("button", { name: "Edit" }));
-    const form = within(screen.getByRole("form", { name: "Edit project" }));
+    await choose("Edit project");
+    const form = within(await screen.findByRole("form", { name: "Edit project" }));
     await user.clear(form.getByLabelText("Name"));
     await user.type(form.getByLabelText("Name"), "Renamed{Enter}");
     await heading("Renamed");
@@ -99,14 +105,15 @@ describe("project management", () => {
 
   it("removes only after confirmation", async () => {
     history.replaceState(null, "", "/p/alpha");
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<App />);
     await heading("alpha");
-    await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(confirm.mock.calls[0]![0]).toContain("No file is deleted");
+    await choose("Remove from list");
+    expect((await screen.findByRole("alertdialog")).textContent).toContain("No file is deleted");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(projects).toHaveLength(2);
-    confirm.mockReturnValue(true);
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await choose("Remove from list");
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
     await heading("beta");
     await waitFor(() => expect(projects.map((item) => item.id)).toEqual(["beta"]));
   });
@@ -115,7 +122,7 @@ describe("project management", () => {
     history.replaceState(null, "", "/p/none");
     render(<App />);
     expect((await screen.findByRole("alert")).textContent).toContain("none");
-    expect(screen.getByLabelText("Project")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Project: none" })).toBeTruthy();
   });
 
   it("shows a missing directory with edit and remove", async () => {
@@ -123,7 +130,8 @@ describe("project management", () => {
     history.replaceState(null, "", "/p/gone");
     render(<App />);
     expect((await screen.findByRole("alert")).textContent).toContain("does not exist");
-    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+    await openMenu();
+    expect(await screen.findByRole("menuitem", { name: "Edit project" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Remove from list" })).toBeTruthy();
   });
 });

@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import type { ProjectStatus } from "../shared/types.ts";
 import * as api from "./api.ts";
+import { Alert } from "./common.tsx";
+import { Header } from "./Header.tsx";
 import { ProjectForm } from "./ProjectForm.tsx";
 import { ProjectView } from "./ProjectView.tsx";
 import { navigate, useUrl } from "./router.tsx";
@@ -10,10 +24,11 @@ export const LAST_PROJECT_KEY = "atry-backlog:last";
 
 export function App() {
   const url = useUrl();
-  const id = /^\/p\/([^/]+)/.exec(url.pathname)?.[1];
+  const [, id, section] = /^\/p\/([^/]+)(?:\/([^/]+))?/.exec(url.pathname) ?? [];
   const [projects, setProjects] = useState<ProjectStatus[]>();
   const [error, setError] = useState("");
   const [form, setForm] = useState<"add" | "edit">();
+  const [removing, setRemoving] = useState(false);
   const project = projects?.find((item) => item.id === id);
 
   const reload = useCallback(async () => {
@@ -40,7 +55,10 @@ export function App() {
     document.title = project ? `${project.name} · atry-backlog` : "atry-backlog";
   }, [project]);
 
-  useEffect(() => setForm(undefined), [id]);
+  useEffect(() => {
+    setForm(undefined);
+    setRemoving(false);
+  }, [id]);
 
   const save = async (fields: api.ProjectFields) => {
     const saved =
@@ -54,8 +72,7 @@ export function App() {
 
   const remove = async () => {
     if (!project) return;
-    const question = `Remove "${project.name}" from the list? No file is deleted.`;
-    if (!window.confirm(question)) return;
+    setRemoving(false);
     try {
       await api.removeProject(project.id);
       localStorage.removeItem(LAST_PROJECT_KEY);
@@ -70,63 +87,61 @@ export function App() {
 
   return (
     <>
-      <header>
-        <strong>atry-backlog</strong>
-        {projects && projects.length > 0 && (
-          <label className="switcher">
-            Project
-            <select value={project?.id ?? ""} onChange={(event) => navigate(`/p/${event.target.value}`)}>
-              {!project && (
-                <option value="" disabled>
-                  Choose a project
-                </option>
-              )}
-              {projects.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button type="button" onClick={() => setForm("add")}>
-          Add
-        </button>
-        {project && (
-          <>
-            <button type="button" onClick={() => setForm("edit")}>
-              Edit
-            </button>
-            <button type="button" onClick={() => void remove()}>
-              Remove
-            </button>
-          </>
-        )}
-      </header>
-      <main>
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        {form && (
-          <ProjectForm
-            key={form}
-            title={form === "add" ? "Add project" : "Edit project"}
-            initial={form === "edit" ? project : undefined}
-            onSubmit={save}
-            onCancel={() => setForm(undefined)}
-          />
-        )}
+      <Header
+        project={project}
+        projects={projects ?? []}
+        section={section}
+        onAdd={() => setForm("add")}
+        onEdit={() => setForm("edit")}
+        onRemove={() => setRemoving(true)}
+      />
+      <main className="mx-auto max-w-7xl px-4 pt-8 pb-24 sm:px-6">
+        {error && <Alert className="mb-6">{error}</Alert>}
         {projects &&
           (project ? (
             <ProjectView key={`${project.id}:${project.path}`} project={project} />
           ) : id ? (
-            <p role="alert">No project has the id “{id}”. Choose a project or add one.</p>
+            <Alert>No project has the id “{id}”. Choose a project or add one.</Alert>
           ) : (
-            projects.length === 0 && <p>No project yet. Select Add to register a project directory.</p>
+            projects.length === 0 && (
+              <Empty className="py-28">
+                <EmptyHeader>
+                  <EmptyTitle className="text-xl font-bold">No project yet</EmptyTitle>
+                  <EmptyDescription>
+                    Add a directory that holds <code>.agent-relay</code> to read its runs, reviews,
+                    and brainstorms.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <Button onClick={() => setForm("add")}>Add project</Button>
+              </Empty>
+            )
           ))}
       </main>
+      {form && (
+        <ProjectForm
+          key={form}
+          title={form === "add" ? "Add project" : "Edit project"}
+          initial={form === "edit" ? project : undefined}
+          onSubmit={save}
+          onCancel={() => setForm(undefined)}
+        />
+      )}
+      <AlertDialog open={removing && project !== undefined} onOpenChange={setRemoving}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove “{project?.name}” from the list?</AlertDialogTitle>
+            <AlertDialogDescription>
+              No file is deleted. You can add the project again later.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void remove()}>
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

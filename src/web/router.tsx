@@ -1,5 +1,5 @@
 /** A small router on the History API, so that each view has its own URL. */
-import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useSyncExternalStore, type ComponentProps, type MouseEvent } from "react";
 
 const listeners = new Set<() => void>();
 
@@ -24,7 +24,9 @@ export function useUrl(): URL {
   return new URL(href);
 }
 
-export function Link({ to, children }: { to: string; children: ReactNode }) {
+type LinkProps = Omit<ComponentProps<"a">, "href" | "onClick"> & { to: string };
+
+export function Link({ to, ...props }: LinkProps) {
   const onClick = (event: MouseEvent) => {
     // Let the browser open a new tab or window.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -32,9 +34,5 @@ export function Link({ to, children }: { to: string; children: ReactNode }) {
     navigate(to);
     window.scrollTo?.(0, 0);
   };
-  return (
-    <a href={to} onClick={onClick}>
-      {children}
-    </a>
-  );
+  return <a href={to} onClick={onClick} {...props} />;
 }

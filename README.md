@@ -40,15 +40,28 @@ Without `--port`, it uses port `4747`, or the next free port up to `4766`.
 
 ## Projects
 
-Select **Add** and give a name and the absolute path of a project directory. Use **Edit** to change
-them, and the **Project** list to switch. Each project has its own address, `/p/<id>`, so two tabs can
-show two projects. **Remove** takes a project off the list and deletes no file.
+Open the project menu in the header. Select **Add project** and give a name and the absolute path of a
+project directory. The same menu switches projects and has **Edit project**. Each project has its own address, `/p/<id>`, so two tabs can
+show two projects. **Remove from list** takes a project off the list and deletes no file.
 
 The list is stored in `~/.agent-relay/projects.json`. It is the only file the viewer writes. When the
 file cannot be read, the viewer says so and does not overwrite it.
 
 The page updates when files in `.agent-relay` change. Search covers run titles and slugs, and the
 Markdown files of runs and brainstorms. It ignores case and Vietnamese marks.
+
+## Runs
+
+Runs that still need work come first, then the others by month. Each run shows its relay track: green
+for a stage that is done, yellow for the current stage, and grey for a run that was abandoned.
+
+A run page starts with the same track. Select a stage to go to it. Tasks are collapsed, except the ones
+in progress.
+
+| Key                  | Action                                                   |
+| -------------------- | -------------------------------------------------------- |
+| `⌘K` or `Ctrl+K`     | Find a run, a brainstorm, or a text, or switch projects. |
+| `/`                  | Go to the filter of the run list.                        |
 
 ## Limits
 

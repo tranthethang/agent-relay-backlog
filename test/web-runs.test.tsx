@@ -2,7 +2,8 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunDetail, RunSummary } from "../src/shared/types.ts";
+import type { RunDetail, RunSummary, RunTask } from "../src/shared/types.ts";
+import "./web-dom.ts";
 import { App } from "../src/web/App.tsx";
 
 const summary = (slug: string, extra: Partial<RunSummary> = {}): RunSummary => ({
@@ -19,6 +20,17 @@ const summary = (slug: string, extra: Partial<RunSummary> = {}): RunSummary => (
   ...extra,
 });
 
+const task = (id: string, extra: Partial<RunTask> = {}): RunTask => ({
+  id,
+  title: `Do ${id}`,
+  status: "done",
+  deps: [],
+  files: [],
+  plan: "plan",
+  report: `# ${id}: Do ${id}\n\nreport of ${id}`,
+  ...extra,
+});
+
 const HOSTILE = [
   "<script>window.hacked = 1</script>",
   '<img src="x" onerror="window.hacked = 1">',
@@ -29,6 +41,7 @@ const HOSTILE = [
 
 let runs: RunSummary[];
 let overview: string;
+let planTasks: RunTask[];
 let source: FakeEventSource;
 let streams: number;
 
@@ -55,9 +68,7 @@ async function fakeFetch(url: string): Promise<Response> {
       ...summary("alpha"),
       problems: [{ file: "x/run.json", reason: "Invalid JSON" }],
       overview,
-      planTasks: [
-        { id: "T1", title: "Do it", status: "done", deps: [], files: [], plan: "plan", report: "" },
-      ],
+      planTasks,
       reviews: [
         {
           kind: "self",
@@ -94,6 +105,7 @@ async function fakeFetch(url: string): Promise<Response> {
 beforeEach(() => {
   runs = [summary("beta", { lifecycle: "planned" }), summary("alpha")];
   overview = "Overview text";
+  planTasks = [task("T1", { report: "" })];
   streams = 0;
   vi.stubGlobal("fetch", fakeFetch);
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -109,7 +121,9 @@ afterEach(() => {
 
 const user = userEvent.setup();
 const link = (name: string) => screen.findByRole("link", { name });
-const rows = () => screen.getAllByRole("row").slice(1);
+/** The rows of runs, without the header and the group names. */
+const rows = () => screen.getAllByRole("row").filter((row) => row.querySelector("a"));
+const filterButton = (name: RegExp) => screen.getByRole("button", { name });
 const changed = () => act(async () => void source.dispatchEvent(new Event("changed")));
 
 describe("run table", () => {
@@ -117,23 +131,47 @@ describe("run table", () => {
     render(<App />);
     await link("beta");
     expect(rows()).toHaveLength(2);
-    expect(rows()[0]!.textContent).toContain("2026-01-01betaplanplanned1/1");
-    await user.selectOptions(screen.getByLabelText("Lifecycle"), "closed");
+    for (const text of ["beta", "2026-01-01", "Plan", "Planned", "1/1"]) {
+      expect(rows()[0]!.textContent).toContain(text);
+    }
+    await user.click(filterButton(/^Closed/));
     expect(rows()).toHaveLength(1);
     await user.type(screen.getByLabelText("Filter by title or slug"), "zzz");
     expect(screen.queryAllByRole("link", { name: "alpha" })).toHaveLength(0);
     expect(location.search).toBe("?lifecycle=closed&q=zzz");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(rows()).toHaveLength(2);
+    expect(location.search).toBe("");
+  });
+
+  it("puts the runs that need work first, and counts each filter", async () => {
+    runs = [summary("old"), summary("dropped", { lifecycle: "abandoned" }), summary("now", { lifecycle: "implementing" })];
+    render(<App />);
+    await link("now");
+    expect(rows()[0]!.textContent).toContain("now");
+    expect(filterButton(/^All/).textContent).toBe("All3");
+    await user.click(filterButton(/^In progress/));
+    expect(rows()).toHaveLength(1);
+    expect(location.search).toBe("?lifecycle=active");
+  });
+
+  it("keeps an address with another lifecycle", async () => {
+    history.replaceState(null, "", "/p/p?lifecycle=planned");
+    render(<App />);
+    await link("beta");
+    expect(rows()).toHaveLength(1);
+    expect(filterButton(/^Planned/).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("loads again on a change and keeps the filters", async () => {
     render(<App />);
     await link("beta");
-    await user.selectOptions(screen.getByLabelText("Lifecycle"), "planned");
+    await user.click(filterButton(/^In progress/));
     runs = [summary("gamma", { lifecycle: "planned" }), ...runs];
     await changed();
     await link("gamma");
     expect(rows()).toHaveLength(2);
-    expect((screen.getByLabelText("Lifecycle") as HTMLSelectElement).value).toBe("planned");
+    expect(filterButton(/^In progress/).getAttribute("aria-pressed")).toBe("true");
   });
 });
 
@@ -178,6 +216,20 @@ describe("detail pages", () => {
     await screen.findByText("New text");
   });
 
+  it("keeps tasks short, and opens the one in the address", async () => {
+    planTasks = [task("T1"), task("T2")];
+    history.replaceState(null, "", `/p/p/runs/${summary("alpha").name}#20-implement/T2.md`);
+    render(<App />);
+    await screen.findByText("report of T2");
+    expect(screen.queryByText("report of T1")).toBeNull();
+    // The page already shows the title of the task.
+    expect(screen.queryByRole("heading", { name: "T2: Do T2" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
+    await screen.findByText("report of T1");
+    await user.click(screen.getByRole("button", { name: "Collapse all" }));
+    await waitFor(() => expect(screen.queryByText("report of T2")).toBeNull());
+  });
+
   it("runs no script from Markdown and loads nothing remote", async () => {
     overview = HOSTILE;
     history.replaceState(null, "", `/p/p/runs/${summary("alpha").name}`);
@@ -203,11 +255,19 @@ describe("detail pages", () => {
 
   it("searches and links to the result", async () => {
     render(<App />);
-    await user.type(await screen.findByLabelText("Search this project"), "đồ thị{Enter}");
-    await screen.findByText("found đồ thị");
+    await user.click(await screen.findByRole("button", { name: "Search this project" }));
+    await user.type(await screen.findByRole("combobox"), "đồ thị");
+    await user.click(await screen.findByRole("option", { name: /^Show all results/ }));
+    await screen.findByRole("heading", { level: 1, name: "Results for “đồ thị”" });
+    const marks = await waitFor(() => {
+      const found = [...document.querySelectorAll("main mark")].map((mark) => mark.textContent);
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    expect(marks).toEqual(["đồ", "thị"]);
     const href = `/p/p/runs/${summary("alpha").name}#10-plan/T1.md`;
-    expect((await link("alpha")).getAttribute("href")).toBe(href);
-    await user.click(await link("alpha"));
+    expect((await link("Plan of T1")).getAttribute("href")).toBe(href);
+    await user.click(await link("Plan of T1"));
     await screen.findByText("Overview text");
     await waitFor(() => expect(location.hash).toBe("#10-plan/T1.md"));
   });

@@ -7,7 +7,9 @@ A read-only web viewer for `.agent-relay` data. The command is `atry-backlog`.
 - `src/cli.ts`: flags and the browser opener.
 - `src/server/`: `node:http` server, project registry, reader, search, and file watching.
 - `src/shared/types.ts`: API response types, used by the server and the web app.
-- `src/web/`: React app, built with Vite (`vite.config.ts`).
+- `src/web/`: React app, built with Vite (`vite.config.ts`). It uses Tailwind and shadcn/ui.
+- `src/web/components/ui/`: shadcn/ui components on Base UI (`components.json`).
+- `src/web/styles.css`: the colors, as tokens for the light and dark themes.
 - `test/`: Vitest tests. Fixtures are in `test/fixtures/agent-relay/`.
 - `scripts/smoke.mjs`: installs the packed tarball and checks it.
 - `scripts/next-version.mjs`: the next release version from git tags.
@@ -24,6 +26,9 @@ node scripts/smoke.mjs # after a build
 
 ## Rules
 
+- Use the color tokens, never a literal color. `done`, `baton`, and `stopped` show state only.
+- Keep the content security policy in `index.html`. It blocks inline scripts and style elements, so
+  shadcn/ui uses Base UI here, not Radix.
 - Never write to a registered project. The only file the app writes is `~/.agent-relay/projects.json`.
 - Do not call `atry` from the app. Read the files.
 - Listen on `127.0.0.1` only.
