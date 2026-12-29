@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,6 +8,7 @@ import {
   assertNotNpxInstall,
   assertSupportedPlatform,
   createServiceManager,
+  defaultIsPortFree,
   escapeSystemdArg,
   escapeXml,
   generateLaunchdPlist,
@@ -157,6 +159,7 @@ describe("ServiceManager (darwin / launchd)", () => {
       nodePath: "/usr/local/bin/node",
       cliPath: "/usr/local/lib/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js",
       runner,
+      isPortFree: async () => true,
     });
 
     const installed = await mgr.install(4800);
@@ -208,6 +211,7 @@ describe("ServiceManager (darwin / launchd)", () => {
       nodePath: "/usr/local/bin/node",
       cliPath: "/usr/local/lib/dist/cli.js",
       runner,
+      isPortFree: async () => true,
       startWaitMs,
     });
 
@@ -257,6 +261,7 @@ describe("ServiceManager (darwin / launchd)", () => {
       nodePath: "/usr/local/bin/node",
       cliPath: "/Users/me/.npm/_npx/deadbeef/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js",
       runner,
+      isPortFree: async () => true,
     });
     await expect(npxMgr.install()).rejects.toThrow(/npm install -g @tranthethang\/agent-relay-backlog/);
 
@@ -267,6 +272,7 @@ describe("ServiceManager (darwin / launchd)", () => {
       nodePath: "/usr/local/bin/node",
       cliPath: "/usr/local/lib/dist/cli.js",
       runner,
+      isPortFree: async () => true,
     });
     await expect(failingMgr.install()).rejects.toThrow(/Bootstrap failed: 5: Input\/output error/);
   });
@@ -297,6 +303,7 @@ describe("ServiceManager (linux / systemd --user)", () => {
       nodePath: "/usr/bin/node",
       cliPath: "/usr/lib/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js",
       runner,
+      isPortFree: async () => true,
     });
 
     const installed = await mgr.install();
@@ -317,7 +324,8 @@ describe("ServiceManager (linux / systemd --user)", () => {
     expect(reinstalled.installed).toBe(true);
     expect(reinstalled.running).toBe(true);
     expect(reinstalled.port).toBe(4900);
-    expect(calls.slice(0, 4)).toEqual([
+    expect(calls.slice(0, 5)).toEqual([
+      { command: "systemctl", args: ["--user", "show", "-p", "ActiveState", "-p", "MainPID", SYSTEMD_UNIT] },
       { command: "systemctl", args: ["--user", "daemon-reload"] },
       { command: "systemctl", args: ["--user", "enable", "--now", SYSTEMD_UNIT] },
       { command: "systemctl", args: ["--user", "restart", SYSTEMD_UNIT] },
@@ -361,6 +369,7 @@ describe("ServiceManager (linux / systemd --user)", () => {
       nodePath: "/usr/bin/node",
       cliPath: "/usr/lib/dist/cli.js",
       runner,
+      isPortFree: async () => true,
     });
     const { serviceFile } = await mgr.install();
     fail = true;
@@ -380,9 +389,79 @@ describe("ServiceManager (linux / systemd --user)", () => {
       nodePath: "/usr/bin/node",
       cliPath: "/usr/lib/dist/cli.js",
       runner,
+      isPortFree: async () => true,
     });
     expect((await mgr.status()).installed).toBe(false);
     await expect(mgr.start()).rejects.toThrow(/Service is not installed/);
     await expect(mgr.install()).rejects.toThrow(/Failed to connect to bus/);
+  });
+});
+
+describe.each(["darwin", "linux"] as const)("install port (%s)", (platform) => {
+  const setup = (busy: number[]) => {
+    let running = true;
+    const { calls, runner } = mockRunner((_cmd, args) =>
+      args.includes("print") || args.includes("show")
+        ? {
+            exitCode: 0,
+            stdout: running ? "state = running\nActiveState=active\n" : "state = waiting\nActiveState=failed\n",
+            stderr: "",
+          }
+        : undefined,
+    );
+    const manager = createServiceManager({
+      platform,
+      homeDir,
+      uid: 501,
+      nodePath: "/usr/bin/node",
+      cliPath: "/usr/lib/dist/cli.js",
+      runner,
+      startWaitMs: 0,
+      isPortFree: async (port) => !busy.includes(port),
+    });
+    return { calls, manager, crash: () => (running = false) };
+  };
+
+  it("keeps the installed port without --port, and changes it with --port", async () => {
+    const { manager } = setup([]);
+    expect((await manager.install()).port).toBe(4747);
+    expect((await manager.install(4900)).port).toBe(4900);
+    expect((await manager.install()).port).toBe(4900);
+    expect((await manager.install(4901)).port).toBe(4901);
+  });
+
+  it("refuses a busy port before it writes a file or runs a command", async () => {
+    const { calls, manager } = setup([4747]);
+    await expect(manager.install()).rejects.toThrow(/Port 4747 is in use by another process/);
+    expect(calls).toEqual([]);
+    expect((await manager.status()).installed).toBe(false);
+  });
+
+  it("keeps the installed service when the new port is busy", async () => {
+    const { manager } = setup([4901]);
+    await manager.install(4900);
+    await expect(manager.install(4901)).rejects.toThrow(/Port 4901 is in use/);
+    expect((await manager.status()).port).toBe(4900);
+  });
+
+  it("allows the port that the running service holds, but not when the service is down", async () => {
+    const busy: number[] = [];
+    const { manager, crash } = setup(busy);
+    await manager.install(4900);
+    busy.push(4900);
+    expect((await manager.install()).port).toBe(4900);
+    crash();
+    await expect(manager.install()).rejects.toThrow(/Port 4900 is in use/);
+  });
+});
+
+describe("defaultIsPortFree", () => {
+  it("tells a busy port from a free one", async () => {
+    const holder = createServer();
+    await new Promise<void>((done) => holder.listen(0, "127.0.0.1", done));
+    const { port } = holder.address() as AddressInfo;
+    expect(await defaultIsPortFree(port)).toBe(false);
+    await new Promise((done) => holder.close(done));
+    expect(await defaultIsPortFree(port)).toBe(true);
   });
 });

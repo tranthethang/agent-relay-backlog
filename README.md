@@ -90,7 +90,7 @@ Available service commands:
 
 | Command | Action |
 | ------- | ------ |
-| `atry-backlog service install [--port <n>]` | Write the user service file and start it (default port `4747`). |
+| `atry-backlog service install [--port <n>]` | Write the user service file and start it. Without `--port`, keep the port of the installed service, or use `4747`. Fails if another process holds the port. |
 | `atry-backlog service uninstall` | Stop and remove the service file. Keeps `~/.agent-relay/projects.json`. |
 | `atry-backlog service start` | Start the installed service. |
 | `atry-backlog service stop` | Stop the running service. |
@@ -102,7 +102,7 @@ Platform files and logs:
 - **macOS (`launchd`):** LaunchAgent at `~/Library/LaunchAgents/io.agent-relay.backlog.plist`; stdout and stderr log to `~/.agent-relay/backlog.log`.
 - **Linux (`systemd --user`):** Unit file at `~/.config/systemd/user/atry-backlog.service`; view logs with `journalctl --user -u atry-backlog`.
 
-If you upgrade Node.js and the Node binary path changes (for example via `nvm`, `fnm`, or Homebrew), re-run `atry-backlog service install` to update the service file with the new path.
+If you upgrade Node.js and the Node binary path changes (for example via `nvm`, `fnm`, or Homebrew), re-run `atry-backlog service install` to update the service file with the new path. The service keeps its port.
 
 ### Manage projects
 

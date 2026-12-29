@@ -1,6 +1,7 @@
 /** Manage the background daemon service on macOS (launchd) and Linux (systemd --user). */
 import { execFile } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +42,8 @@ export interface ServiceOptions {
   runner?: CommandRunner;
   /** How long to wait for launchd to report a started service as running. */
   startWaitMs?: number;
+  /** Tell whether the service can listen on a port. */
+  isPortFree?: (port: number) => Promise<boolean>;
 }
 
 export function assertSupportedPlatform(platform: NodeJS.Platform = process.platform): ServicePlatform {
@@ -213,6 +216,17 @@ export function defaultCommandRunner(command: string, args: string[]): Promise<C
   });
 }
 
+export function defaultIsPortFree(port: number): Promise<boolean> {
+  return new Promise((done, fail) => {
+    const probe = createServer();
+    probe.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "EADDRINUSE") done(false);
+      else fail(error);
+    });
+    probe.listen(port, HOST, () => probe.close(() => done(true)));
+  });
+}
+
 async function runOrThrow(runner: CommandRunner, command: string, args: string[]): Promise<CommandResult> {
   const result = await runner(command, args);
   if (result.exitCode !== 0) {
@@ -242,6 +256,7 @@ async function readServiceFile(path: string): Promise<string | undefined> {
 }
 
 export interface ServiceManager {
+  /** Without a port, keep the port of the installed service, or use the default port. */
   install(port?: number): Promise<ServiceStatus>;
   uninstall(): Promise<ServiceStatus>;
   start(): Promise<ServiceStatus>;
@@ -257,6 +272,22 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
   const cliPath = options.cliPath ?? fileURLToPath(import.meta.url);
   const runner = options.runner ?? defaultCommandRunner;
   const startWaitMs = options.startWaitMs ?? START_WAIT_MS;
+
+  const isPortFree = options.isPortFree ?? defaultIsPortFree;
+
+  /** Choose the port to install, and refuse one that another process holds. */
+  const installPort = async (current: ServiceStatus, requested?: number): Promise<number> => {
+    // Without a service file, the current port is the default port.
+    const port = requested ?? current.port;
+    // The running service holds its own port, and the install restarts it.
+    const ownPort = current.running && current.port === port;
+    if (!ownPort && !(await isPortFree(port))) {
+      throw new Error(
+        `Port ${port} is in use by another process. Stop that process, or choose another port: atry-backlog service install --port <n>`,
+      );
+    }
+    return port;
+  };
 
   const getUid = (): number => {
     const uid = options.uid ?? process.getuid?.();
@@ -322,8 +353,9 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
     };
 
     return {
-      async install(port = DEFAULT_PORT): Promise<ServiceStatus> {
+      async install(requested?: number): Promise<ServiceStatus> {
         assertNotNpxInstall(cliPath);
+        const port = await installPort(await status(), requested);
         await mkdir(dirname(serviceFile), { recursive: true });
         await mkdir(dirname(logFile), { recursive: true });
         await writeFile(serviceFile, generateLaunchdPlist({ nodePath, cliPath, port, logFile }), "utf8");
@@ -413,14 +445,15 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
   };
 
   return {
-    async install(port = DEFAULT_PORT): Promise<ServiceStatus> {
+    async install(requested?: number): Promise<ServiceStatus> {
       assertNotNpxInstall(cliPath);
-      const existed = (await readServiceFile(serviceFile)) !== undefined;
+      const current = await status();
+      const port = await installPort(current, requested);
       await mkdir(dirname(serviceFile), { recursive: true });
       await writeFile(serviceFile, generateSystemdUnit({ nodePath, cliPath, port }), "utf8");
       await runOrThrow(runner, "systemctl", ["--user", "daemon-reload"]);
       await runOrThrow(runner, "systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
-      if (existed) {
+      if (current.installed) {
         await runOrThrow(runner, "systemctl", ["--user", "restart", SYSTEMD_UNIT]);
       }
       return status();

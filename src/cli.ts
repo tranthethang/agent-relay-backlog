@@ -28,7 +28,7 @@ const SERVICE_HELP = `Usage: atry-backlog service <action> [options]
 Manage the background daemon service on macOS (launchd) and Linux (systemd --user).
 
 Actions:
-  install      Install and start the background service (default port: ${DEFAULT_PORT}).
+  install      Install and start the background service.
   uninstall    Stop and remove the background service (keeps ~/.agent-relay/projects.json).
   start        Start the installed background service.
   stop         Stop the running background service.
@@ -36,7 +36,8 @@ Actions:
   status       Show installation status, running state, PID, URL, and logs.
 
 Options:
-  --port <n>   Port for "service install" (default: ${DEFAULT_PORT}).
+  --port <n>   Port for "service install". Fail when another process holds it.
+               Default: the port of the installed service, or ${DEFAULT_PORT}.
   --help       Show this help.
 `;
 
@@ -112,7 +113,7 @@ async function runService(
     throw new Error('--port is only supported with "atry-backlog service install"');
   }
 
-  const port = action === "install" && values.port !== undefined ? parsePort(values.port) : DEFAULT_PORT;
+  const port = values.port === undefined ? undefined : parsePort(values.port);
   const manager = createServiceManager({ cliPath: fileURLToPath(import.meta.url) });
 
   switch (action) {
