@@ -2,6 +2,8 @@
 
 > A local, read-only web viewer for `.agent-relay` data written by [agent-relay](https://github.com/tranthethang/agent-relay).
 
+![agent-relay-backlog cover: runs, timeline, search, and stats over .agent-relay files](assets/screenshot.jpg)
+
 Use it to browse runs, plans, task reports, reviews, distilled knowledge, brainstorms, stats, and search results in one browser window.
 
 ## Overview
