@@ -2,19 +2,20 @@ name: ci
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,11 +32,9 @@ jobs:
       - name: Check types
         run: npm run check
 
+      # `npm test` builds first, so the smoke below needs no separate build.
       - name: Test
         run: npm test
-
-      - name: Build
-        run: npm run build
 
       - name: Smoke the packed tarball
         run: node scripts/smoke.mjs

@@ -17,7 +17,7 @@ A read-only web viewer for `.agent-relay` data. The command is `atry-backlog`.
 - `test/`: Vitest tests. Fixtures are in `test/fixtures/agent-relay/`.
 - `scripts/smoke.mjs`: installs the packed tarball and checks it.
 - `scripts/next-version.mjs`: the next release version from git tags.
-- `.github/workflows/`: `ci.yml` and `release.yml`.
+- `.github/workflows/`: `ci.yml`, `codeql.yml`, and `release.yml`.
 
 ## Commands
 
