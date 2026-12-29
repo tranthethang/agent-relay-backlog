@@ -1,0 +1,307 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  assertNotNpxInstall,
+  assertSupportedPlatform,
+  createServiceManager,
+  escapeSystemdArg,
+  escapeXml,
+  generateLaunchdPlist,
+  generateSystemdUnit,
+  isEphemeralNpxPath,
+  LAUNCHD_LABEL,
+  parseLaunchctlPrint,
+  parsePortFromServiceFile,
+  parseSystemctlShow,
+  SYSTEMD_LOG_INFO,
+  SYSTEMD_UNIT,
+  type CommandResult,
+  type CommandRunner,
+} from "../src/server/service.ts";
+
+let homeDir: string;
+
+beforeEach(async () => {
+  homeDir = await mkdtemp(join(tmpdir(), "atry-service-"));
+});
+
+afterEach(async () => {
+  await rm(homeDir, { recursive: true, force: true });
+});
+
+function mockRunner(
+  handler?: (command: string, args: string[]) => CommandResult | undefined,
+): { calls: Array<{ command: string; args: string[] }>; runner: CommandRunner } {
+  const calls: Array<{ command: string; args: string[] }> = [];
+  const runner: CommandRunner = async (command, args) => {
+    calls.push({ command, args });
+    return handler?.(command, args) ?? { exitCode: 0, stdout: "", stderr: "" };
+  };
+  return { calls, runner };
+}
+
+describe("service helpers", () => {
+  it("supports darwin and linux and rejects other platforms", () => {
+    expect(assertSupportedPlatform("darwin")).toBe("darwin");
+    expect(assertSupportedPlatform("linux")).toBe("linux");
+    expect(() => assertSupportedPlatform("win32")).toThrow(/macOS and Linux only/);
+  });
+
+  it("detects ephemeral _npx cache paths", () => {
+    expect(
+      isEphemeralNpxPath("/Users/me/.npm/_npx/123abc/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js"),
+    ).toBe(true);
+    expect(isEphemeralNpxPath("C:\\Users\\me\\AppData\\Local\\npm-cache\\_npx\\abc\\dist\\cli.js")).toBe(true);
+    expect(isEphemeralNpxPath("/opt/homebrew/lib/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js")).toBe(
+      false,
+    );
+    expect(() =>
+      assertNotNpxInstall("/home/u/.npm/_npx/abc/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js"),
+    ).toThrow(/npm install -g @tranthethang\/agent-relay-backlog/);
+  });
+
+  it("escapes XML and systemd arguments", () => {
+    expect(escapeXml(`a & b <c> "d" 'e'`)).toBe("a &amp; b &lt;c&gt; &quot;d&quot; &apos;e&apos;");
+    expect(escapeSystemdArg("/usr/bin/node")).toBe("/usr/bin/node");
+    expect(escapeSystemdArg("/path/with spaces/100%/bin")).toBe('"/path/with spaces/100%%/bin"');
+    expect(escapeSystemdArg('a"b\\c')).toBe('"a\\"b\\\\c"');
+  });
+
+  it("generates launchd plist XML and parses configured port", () => {
+    const plist = generateLaunchdPlist({
+      nodePath: "/opt/node & bin/node",
+      cliPath: "/Users/me/dir's/dist/cli.js",
+      port: 4848,
+      logFile: "/Users/me/.agent-relay/backlog.log",
+    });
+    expect(plist).toContain(`<string>${LAUNCHD_LABEL}</string>`);
+    expect(plist).toContain("<string>/opt/node &amp; bin/node</string>");
+    expect(plist).toContain("<string>/Users/me/dir&apos;s/dist/cli.js</string>");
+    expect(plist).toContain("<string>--no-open</string>");
+    expect(plist).toContain("<string>--port</string>\n    <string>4848</string>");
+    expect(plist).toContain("<key>RunAtLoad</key>\n  <true/>");
+    expect(plist).toContain("<key>KeepAlive</key>\n  <true/>");
+    expect(plist).toContain("<string>/Users/me/.agent-relay/backlog.log</string>");
+    expect(parsePortFromServiceFile(plist, "darwin")).toBe(4848);
+  });
+
+  it("generates systemd unit content and parses configured port", () => {
+    const unit = generateSystemdUnit({
+      nodePath: "/usr/local/bin/node",
+      cliPath: "/home/my user/lib/dist/cli.js",
+      port: 4949,
+    });
+    expect(unit).toContain('ExecStart=/usr/local/bin/node "/home/my user/lib/dist/cli.js" --no-open --port 4949');
+    expect(unit).toContain("Restart=on-failure");
+    expect(unit).toContain("WantedBy=default.target");
+    expect(parsePortFromServiceFile(unit, "linux")).toBe(4949);
+  });
+
+  it("parses launchctl print and systemctl show outputs", () => {
+    expect(
+      parseLaunchctlPrint(`
+        gui/501/io.agent-relay.backlog = {
+          state = running
+          pid = 4242
+        }
+      `),
+    ).toEqual({ running: true, pid: 4242 });
+    expect(parseLaunchctlPrint("state = not running")).toEqual({ running: false, pid: undefined });
+
+    expect(parseSystemctlShow("ActiveState=active\nMainPID=7777\n")).toEqual({ running: true, pid: 7777 });
+    expect(parseSystemctlShow("ActiveState=inactive\nMainPID=0\n")).toEqual({ running: false, pid: undefined });
+  });
+});
+
+describe("ServiceManager (darwin / launchd)", () => {
+  it("installs, queries status, restarts, stops, starts, and uninstalls", async () => {
+    let loaded = false;
+    const { calls, runner } = mockRunner((cmd, args) => {
+      if (cmd !== "launchctl") return { exitCode: 1, stdout: "", stderr: "unexpected" };
+      if (args[0] === "bootout") {
+        const wasLoaded = loaded;
+        loaded = false;
+        return wasLoaded
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : { exitCode: 3, stdout: "", stderr: "Could not find service" };
+      }
+      if (args[0] === "bootstrap") {
+        loaded = true;
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "kickstart") {
+        return loaded
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : { exitCode: 113, stdout: "", stderr: "Could not find service" };
+      }
+      if (args[0] === "print") {
+        return loaded
+          ? { exitCode: 0, stdout: "state = running\npid = 1234\n", stderr: "" }
+          : { exitCode: 113, stdout: "", stderr: "Could not find service" };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+
+    const mgr = createServiceManager({
+      platform: "darwin",
+      homeDir,
+      uid: 501,
+      nodePath: "/usr/local/bin/node",
+      cliPath: "/usr/local/lib/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js",
+      runner,
+    });
+
+    const installed = await mgr.install(4800);
+    expect(installed.installed).toBe(true);
+    expect(installed.running).toBe(true);
+    expect(installed.pid).toBe(1234);
+    expect(installed.port).toBe(4800);
+    expect(installed.url).toBe("http://127.0.0.1:4800/");
+    expect(existsSync(installed.serviceFile)).toBe(true);
+    expect(await readFile(installed.serviceFile, "utf8")).toContain("<string>4800</string>");
+    expect(calls.slice(0, 3)).toEqual([
+      { command: "launchctl", args: ["bootout", `gui/501/${LAUNCHD_LABEL}`] },
+      { command: "launchctl", args: ["bootstrap", "gui/501", installed.serviceFile] },
+      { command: "launchctl", args: ["print", `gui/501/${LAUNCHD_LABEL}`] },
+    ]);
+
+    calls.length = 0;
+    const restarted = await mgr.restart();
+    expect(restarted.running).toBe(true);
+    expect(calls[0]).toEqual({ command: "launchctl", args: ["kickstart", "-k", `gui/501/${LAUNCHD_LABEL}`] });
+
+    calls.length = 0;
+    const stopped = await mgr.stop();
+    expect(stopped.installed).toBe(true);
+    expect(stopped.running).toBe(false);
+    expect(calls[0]).toEqual({ command: "launchctl", args: ["bootout", `gui/501/${LAUNCHD_LABEL}`] });
+
+    calls.length = 0;
+    const started = await mgr.start();
+    expect(started.running).toBe(true);
+    expect(calls.slice(0, 2)).toEqual([
+      { command: "launchctl", args: ["kickstart", `gui/501/${LAUNCHD_LABEL}`] },
+      { command: "launchctl", args: ["bootstrap", "gui/501", installed.serviceFile] },
+    ]);
+
+    calls.length = 0;
+    const removed = await mgr.uninstall();
+    expect(removed.installed).toBe(false);
+    expect(removed.running).toBe(false);
+    expect(existsSync(installed.serviceFile)).toBe(false);
+    expect(calls[0]).toEqual({ command: "launchctl", args: ["bootout", `gui/501/${LAUNCHD_LABEL}`] });
+  });
+
+  it("rejects _npx install and surfaces launchctl stderr on failure", async () => {
+    const { runner } = mockRunner((_cmd, args) =>
+      args[0] === "bootstrap" ? { exitCode: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" } : undefined,
+    );
+    const npxMgr = createServiceManager({
+      platform: "darwin",
+      homeDir,
+      uid: 501,
+      nodePath: "/usr/local/bin/node",
+      cliPath: "/Users/me/.npm/_npx/deadbeef/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js",
+      runner,
+    });
+    await expect(npxMgr.install()).rejects.toThrow(/npm install -g @tranthethang\/agent-relay-backlog/);
+
+    const failingMgr = createServiceManager({
+      platform: "darwin",
+      homeDir,
+      uid: 501,
+      nodePath: "/usr/local/bin/node",
+      cliPath: "/usr/local/lib/dist/cli.js",
+      runner,
+    });
+    await expect(failingMgr.install()).rejects.toThrow(/Bootstrap failed: 5: Input\/output error/);
+  });
+});
+
+describe("ServiceManager (linux / systemd --user)", () => {
+  it("runs daemon-reload, enable --now, start/stop/restart, show, and uninstall", async () => {
+    let active = false;
+    const { calls, runner } = mockRunner((cmd, args) => {
+      if (cmd !== "systemctl") return { exitCode: 1, stdout: "", stderr: "unexpected" };
+      if (args.includes("enable") || args.includes("start") || args.includes("restart")) {
+        active = true;
+      } else if (args.includes("disable") || args.includes("stop")) {
+        active = false;
+      } else if (args.includes("show")) {
+        return {
+          exitCode: 0,
+          stdout: active ? "ActiveState=active\nMainPID=9001\n" : "ActiveState=inactive\nMainPID=0\n",
+          stderr: "",
+        };
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+
+    const mgr = createServiceManager({
+      platform: "linux",
+      homeDir,
+      nodePath: "/usr/bin/node",
+      cliPath: "/usr/lib/node_modules/@tranthethang/agent-relay-backlog/dist/cli.js",
+      runner,
+    });
+
+    const installed = await mgr.install();
+    expect(installed.installed).toBe(true);
+    expect(installed.running).toBe(true);
+    expect(installed.pid).toBe(9001);
+    expect(installed.port).toBe(4747);
+    expect(installed.logInfo).toBe(SYSTEMD_LOG_INFO);
+    expect(existsSync(installed.serviceFile)).toBe(true);
+    expect(calls.slice(0, 3)).toEqual([
+      { command: "systemctl", args: ["--user", "daemon-reload"] },
+      { command: "systemctl", args: ["--user", "enable", "--now", SYSTEMD_UNIT] },
+      { command: "systemctl", args: ["--user", "show", "-p", "ActiveState", "-p", "MainPID", SYSTEMD_UNIT] },
+    ]);
+
+    calls.length = 0;
+    const stopped = await mgr.stop();
+    expect(stopped.running).toBe(false);
+    expect(calls[0]).toEqual({ command: "systemctl", args: ["--user", "stop", SYSTEMD_UNIT] });
+
+    calls.length = 0;
+    const started = await mgr.start();
+    expect(started.running).toBe(true);
+    expect(calls[0]).toEqual({ command: "systemctl", args: ["--user", "start", SYSTEMD_UNIT] });
+
+    calls.length = 0;
+    const restarted = await mgr.restart();
+    expect(restarted.running).toBe(true);
+    expect(calls[0]).toEqual({ command: "systemctl", args: ["--user", "restart", SYSTEMD_UNIT] });
+
+    calls.length = 0;
+    const removed = await mgr.uninstall();
+    expect(removed.installed).toBe(false);
+    expect(removed.running).toBe(false);
+    expect(existsSync(installed.serviceFile)).toBe(false);
+    expect(calls).toEqual([
+      { command: "systemctl", args: ["--user", "disable", "--now", SYSTEMD_UNIT] },
+      { command: "systemctl", args: ["--user", "daemon-reload"] },
+    ]);
+  });
+
+  it("rejects start/stop/restart when not installed and surfaces systemctl stderr", async () => {
+    const { runner } = mockRunner((_cmd, args) =>
+      args.includes("daemon-reload")
+        ? { exitCode: 1, stdout: "", stderr: "Failed to connect to bus" }
+        : undefined,
+    );
+    const mgr = createServiceManager({
+      platform: "linux",
+      homeDir,
+      nodePath: "/usr/bin/node",
+      cliPath: "/usr/lib/dist/cli.js",
+      runner,
+    });
+    expect((await mgr.status()).installed).toBe(false);
+    await expect(mgr.start()).rejects.toThrow(/Service is not installed/);
+    await expect(mgr.install()).rejects.toThrow(/Failed to connect to bus/);
+  });
+});
