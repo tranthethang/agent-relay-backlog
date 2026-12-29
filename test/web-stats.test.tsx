@@ -67,6 +67,7 @@ async function fakeFetch(url: string): Promise<Response> {
       report: "",
     })),
     reviews: [],
+    knowledge: [],
   };
   return Response.json({ run });
 }

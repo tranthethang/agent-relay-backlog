@@ -2,7 +2,8 @@
 
 A local, read-only web viewer for the `.agent-relay` data that
 [agent-relay](https://github.com/tranthethang/agent-relay) writes. It manages several projects and
-shows one at a time: runs, plans, task reports, reviews, brainstorms, stats, and search.
+shows one at a time: runs, plans, task reports, reviews, distilled knowledge, brainstorms, stats, and
+search.
 
 ## Install
 
@@ -50,8 +51,8 @@ file cannot be read, the viewer says so and does not overwrite it.
 The page updates when files in `.agent-relay` change.
 ## Search
 
-Search reads titles, slugs, plans, task reports, review findings, and brainstorm notes with their open
-questions. It ignores case and Vietnamese marks. A result must hold every word.
+Search reads titles, slugs, plans, task reports, review findings, distilled knowledge, and brainstorm
+notes with their open questions. It ignores case and Vietnamese marks. A result must hold every word.
 
 | Type                  | To find                                     |
 | --------------------- | ------------------------------------------- |
@@ -62,7 +63,7 @@ questions. It ignores case and Vietnamese marks. A result must hold every word.
 | `20261216`            | The runs and brainstorms of a day.          |
 
 The search page shows the best match first, or the newest or oldest. It can show only titles, plans,
-reports, reviews, or brainstorm notes.
+reports, reviews, knowledge, or brainstorm notes.
 
 ## Runs
 
@@ -75,6 +76,10 @@ filters and the sort are in the address, so a link keeps them.
 
 A run page starts with the same track. Select a stage to go to it. Tasks are collapsed, except the ones
 in progress.
+
+A run with distilled knowledge in `90-distill/knowledge/` has a **Knowledge** section after the
+reviews. Each item shows its type, origin, text, scope, and evidence. The viewer does not show
+`90-distill/manifest.json`.
 
 A run page shows these times:
 

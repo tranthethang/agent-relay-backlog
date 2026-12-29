@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RunDetail, RunSummary, RunTask, RunTiming, TaskTiming } from "../src/shared/types.ts";
+import type { KnowledgeItem, RunDetail, RunSummary, RunTask, RunTiming, TaskTiming } from "../src/shared/types.ts";
 import "./web-dom.ts";
 import { App } from "../src/web/App.tsx";
 
@@ -42,6 +42,7 @@ const HOSTILE = [
 let runs: RunSummary[];
 let overview: string;
 let planTasks: RunTask[];
+let knowledge: KnowledgeItem[];
 let timing: RunTiming;
 let lifecycle: string;
 let source: FakeEventSource;
@@ -73,7 +74,7 @@ async function fakeFetch(url: string): Promise<Response> {
       timing,
       overview,
       planTasks,
-      knowledge: [],
+      knowledge,
       reviews: [
         {
           kind: "self",
@@ -105,7 +106,7 @@ async function fakeFetch(url: string): Promise<Response> {
   return Response.json({
     results: [{ ...result, file: "10-plan/T1.md", snippet: `found ${searchParams.get("q")}` }],
     total: 60,
-    counts: { title: 0, plan: 60, report: 0, review: 0, notes: 0 },
+    counts: { title: 0, plan: 60, report: 0, review: 0, knowledge: 0, notes: 0 },
   });
 }
 
@@ -113,6 +114,7 @@ beforeEach(() => {
   runs = [summary("beta", { lifecycle: "planned" }), summary("alpha")];
   overview = "Overview text";
   planTasks = [task("T1", { report: "" })];
+  knowledge = [];
   timing = { stages: [], tasks: [], stageTime: null, first: null, last: null };
   lifecycle = "closed";
   streams = 0;
@@ -287,6 +289,59 @@ describe("detail pages", () => {
     expect((window as { hacked?: number }).hacked).toBeUndefined();
   });
 
+  const item = (slug: string, markdown: string): KnowledgeItem => ({
+    id: "01",
+    type: "gotcha",
+    slug,
+    title: `About ${slug}`,
+    file: `gotcha_01_${slug}.md`,
+    scope: [`src/${slug}.ts`],
+    origin: "review-confirmed",
+    evidence: [`20-implement/${slug}.md`],
+    markdown,
+  });
+
+  it("hides the Knowledge section without knowledge", async () => {
+    openRun();
+    render(<App />);
+    await screen.findByText("Overview text");
+    expect(screen.queryByRole("heading", { name: "Knowledge" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Knowledge:/ })).toBeNull();
+  });
+
+  it("shows knowledge items, and opens the one in the address", async () => {
+    knowledge = [item("one", "# About one\n\nbody one"), item("two", "body two")];
+    history.replaceState(
+      null,
+      "",
+      `/p/p/runs/${summary("alpha").name}#90-distill/knowledge/gotcha_01_two.md`,
+    );
+    render(<App />);
+    await screen.findByText("body two");
+    expect(screen.queryByText("body one")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Knowledge" })).toBeTruthy();
+    const trigger = screen.getByRole("button", { name: /About two/ });
+    expect(trigger.textContent).toContain("Gotcha");
+    expect(trigger.textContent).toContain("review-confirmed");
+    expect(screen.getByText("src/two.ts")).toBeTruthy();
+    expect(screen.getByText("20-implement/two.md")).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: "Knowledge: About one" }));
+    await screen.findByText("body one");
+    // The trigger already shows the title.
+    expect(screen.queryByRole("heading", { name: "About one" })).toBeNull();
+  });
+
+  it("runs no script from knowledge Markdown and loads nothing remote", async () => {
+    knowledge = [item("bad", HOSTILE)];
+    openRun();
+    const { container } = render(<App />);
+    await user.click(await screen.findByRole("button", { name: /About bad/ }));
+    await screen.findByText("click");
+    expect(container.querySelector("script, img, [onerror]")).toBeNull();
+    expect(screen.getByText("click").closest("a")).toBeNull();
+    expect((window as { hacked?: number }).hacked).toBeUndefined();
+  });
+
   it("opens brainstorms from the list and from a reload", async () => {
     render(<App />);
     await user.click(await link("Brainstorms"));
@@ -401,7 +456,7 @@ describe("detail pages", () => {
           Response.json({
             results: [],
             total: 0,
-            counts: { title: 0, plan: 0, report: 0, review: 0, notes: 0 },
+            counts: { title: 0, plan: 0, report: 0, review: 0, knowledge: 0, notes: 0 },
           }),
         );
       }
@@ -430,7 +485,7 @@ describe("detail pages", () => {
           },
         ],
         total: 1,
-        counts: { title: 0, plan: 1, report: 0, review: 0, notes: 0 },
+        counts: { title: 0, plan: 1, report: 0, review: 0, knowledge: 0, notes: 0 },
       }),
     );
     await link("Plan of T1");

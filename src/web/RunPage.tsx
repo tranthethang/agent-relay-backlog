@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   LONG_TASK_MS,
   type Finding,
+  type KnowledgeItem,
   type Review,
   type RunDetail,
   type RunResponse,
@@ -38,6 +39,7 @@ const planId = (task: RunTask) => `10-plan/${task.id}.md`;
 const reportId = (task: RunTask) => `20-implement/${task.id}.md`;
 const reviewId = (review: Review) =>
   `${review.kind === "self" ? "30-self-review" : "40-cross-review"}/${review.round}.md`;
+const knowledgeId = (item: KnowledgeItem) => `90-distill/knowledge/${item.file}`;
 const reviewName = (review: Review) =>
   `${review.kind === "self" ? "Self-review" : "Cross-review"} ${review.round}`;
 
@@ -359,6 +361,44 @@ function ReviewSection({ review, reveal }: { review: Review; reveal?: Reveal }) 
   );
 }
 
+function Knowledge({ item, reveal }: { item: KnowledgeItem; reveal?: Reveal }) {
+  // An item without a valid file has no address.
+  const id = item.file ? knowledgeId(item) : undefined;
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (id && reveal?.id === id) setOpen(true);
+  }, [reveal, id]);
+  return (
+    <Collapsible id={id} open={open} onOpenChange={setOpen} className="border-b">
+      <h3>
+        <CollapsibleTrigger className="group/item flex w-full items-start gap-3 rounded-md py-3 text-left hover:bg-accent">
+          <ChevronRightIcon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open/item:rotate-90"
+          />
+          <span className="w-7 shrink-0 font-medium text-muted-foreground tabular-nums">
+            {item.id}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[0.9375rem] font-semibold wrap-anywhere">{item.title}</span>
+            <span className="block text-muted-foreground">{item.origin}</span>
+          </span>
+          {item.type && <Tag tone="muted">{sentence(item.type)}</Tag>}
+        </CollapsibleTrigger>
+      </h3>
+      <CollapsibleContent className="grid gap-6 pt-1 pb-8 sm:pl-7">
+        {item.markdown ? (
+          <Markdown>{withoutTitle(item.markdown, item.title)}</Markdown>
+        ) : (
+          <p className="text-muted-foreground">No text for this item.</p>
+        )}
+        <FileList title="Scope" files={item.scope} />
+        <FileList title="Evidence" files={item.evidence} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 /** The id of the section at the top of the window. */
 function useCurrentSection(ids: string[]): string {
   const [current, setCurrent] = useState("");
@@ -413,6 +453,7 @@ function Outline({ run, onSelect }: { run: RunDetail; onSelect: (id: string) => 
     OVERVIEW,
     ...run.planTasks.map(planId),
     ...run.reviews.map(reviewId),
+    ...run.knowledge.map(knowledgeId),
   ]);
   const item = (id: string, children: ReactNode) => (
     <li key={id}>
@@ -455,6 +496,14 @@ function Outline({ run, onSelect }: { run: RunDetail; onSelect: (id: string) => 
             </>,
           );
         })}
+        {run.knowledge
+          .filter((entry) => entry.file)
+          .map((entry) =>
+            item(
+              knowledgeId(entry),
+              <span className="min-w-0 wrap-anywhere">Knowledge: {entry.title || entry.file}</span>,
+            ),
+          )}
       </ul>
     </nav>
   );
@@ -469,7 +518,7 @@ export function RunPage(props: PageProps & { name: string }) {
   useTitle(data?.run.title, props.projectName);
   if (!data) return <Status error={error} />;
   const { run } = data;
-  const { planTasks, reviews } = run;
+  const { planTasks, reviews, knowledge } = run;
   return (
     <article>
       <header className="grid gap-3">
@@ -539,6 +588,16 @@ export function RunPage(props: PageProps & { name: string }) {
               <ReviewSection key={reviewId(review)} review={review} reveal={reveal} />
             ))}
           </section>
+          {knowledge.length > 0 && (
+            <section>
+              <h2 className="mb-2 text-xl font-bold">Knowledge</h2>
+              <div className="border-t">
+                {knowledge.map((item, index) => (
+                  <Knowledge key={index} item={item} reveal={reveal} />
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </article>
