@@ -334,4 +334,30 @@ describe("search", () => {
     expect(none.results).toEqual([]);
     expect(none.approximate).toBe(false);
   });
+
+  it("shows every corrected word in an approximate snippet", async () => {
+    const base = join(dir, ".agent-relay", "20261229-1798514001-snippet-groups");
+    await mkdir(join(base, "10-plan"), { recursive: true });
+    await writeFile(join(base, "run.json"), '{"title":"Snippet groups"}');
+    await writeFile(
+      join(base, "10-plan", "overview.md"),
+      "The widget, widgets, and widgetry.\n\n## Widget cases\n\nCheck the gadget with a widget.\n",
+    );
+    const { approximate, results } = await find("gadgte widget");
+    expect(approximate).toBe(true);
+    expect(results.map((result) => result.snippet)).toEqual(["Check the gadget with a widget."]);
+  });
+
+  it("does not swap the letters of a very long word", async () => {
+    const swapped = (length: number) => `${"ab".repeat(length / 2 - 1)}ba`;
+    const base = join(dir, ".agent-relay", "20261229-1798514002-long-words");
+    await mkdir(join(base, "10-plan"), { recursive: true });
+    await writeFile(join(base, "run.json"), '{"title":"Long words"}');
+    await writeFile(
+      join(base, "10-plan", "overview.md"),
+      `${"ab".repeat(32)}\n\n${"ab".repeat(33)}c\n`,
+    );
+    expect((await find(swapped(64))).total).toBe(1);
+    expect((await find(`${swapped(66)}c`)).total).toBe(0);
+  });
 });

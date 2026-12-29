@@ -172,21 +172,28 @@ const startsWord = (folded: string, term: string): boolean => {
 /**
  * The best passage of a section, or undefined when the section does not match.
  * Terms that are close together count more than terms spread over the file. A heading and the start
- * of a word also count.
+ * of a word also count. A group holds the terms that stand for one word of the query. An approximate
+ * search finds several terms for a word, and they must not count as several words.
  */
-export function best(section: Section, query: Query): { score: number; snippet: string } | undefined {
+export function best(
+  section: Section,
+  query: Query,
+  groups: string[][] = query.terms.map((term) => [term]),
+): { score: number; snippet: string } | undefined {
   const folded = section.passages.map(fold);
   if (!holds(folded.join("\n"), query)) return undefined;
   let top = 0;
   let score = -1;
   folded.forEach((passage, index) => {
-    const found = query.terms.filter((term) => passage.includes(term));
+    const found = groups
+      .map((group) => group.filter((term) => passage.includes(term)))
+      .filter((group) => group.length > 0);
     if (found.length === 0) return;
     const value =
-      found.length / query.terms.length +
-      (found.length === query.terms.length ? 1 : 0) +
+      found.length / groups.length +
+      (found.length === groups.length ? 1 : 0) +
       (HEADING.test(section.passages[index]!) ? 0.5 : 0) +
-      (found.every((term) => startsWord(passage, term)) ? 0.25 : 0);
+      (found.every((group) => group.some((term) => startsWord(passage, term))) ? 0.25 : 0);
     if (value <= score) return;
     score = value;
     top = index;
