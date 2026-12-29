@@ -8,6 +8,8 @@ import { DEFAULT_PORT, HOST } from "./server.ts";
 
 export const LAUNCHD_LABEL = "io.agent-relay.backlog";
 export const SYSTEMD_UNIT = "atry-backlog.service";
+export const START_WAIT_MS = 2000;
+export const START_POLL_MS = 100;
 export const SYSTEMD_LOG_INFO = "journalctl --user -u atry-backlog";
 
 export type ServicePlatform = "darwin" | "linux";
@@ -37,6 +39,8 @@ export interface ServiceOptions {
   nodePath?: string;
   cliPath?: string;
   runner?: CommandRunner;
+  /** How long to wait for launchd to report a started service as running. */
+  startWaitMs?: number;
 }
 
 export function assertSupportedPlatform(platform: NodeJS.Platform = process.platform): ServicePlatform {
@@ -73,6 +77,11 @@ export function escapeSystemdArg(value: string): string {
     return `"${escaped}"`;
   }
   return escaped;
+}
+
+/** systemd expands "$" in arguments, even in quotes, but not in the path of the program itself. */
+export function escapeSystemdParam(value: string): string {
+  return escapeSystemdArg(value).replaceAll("$", () => "$$");
 }
 
 export function launchdServicePaths(homeDir: string): { serviceFile: string; logFile: string } {
@@ -127,7 +136,7 @@ export function generateSystemdUnit(params: {
 }): string {
   const execStart = [
     escapeSystemdArg(params.nodePath),
-    escapeSystemdArg(params.cliPath),
+    escapeSystemdParam(params.cliPath),
     "--no-open",
     "--port",
     String(params.port),
@@ -247,6 +256,7 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
   const nodePath = options.nodePath ?? process.execPath;
   const cliPath = options.cliPath ?? fileURLToPath(import.meta.url);
   const runner = options.runner ?? defaultCommandRunner;
+  const startWaitMs = options.startWaitMs ?? START_WAIT_MS;
 
   const getUid = (): number => {
     const uid = options.uid ?? process.getuid?.();
@@ -286,6 +296,25 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
       };
     };
 
+    /** launchd reports a new process as "xpcproxy" for a moment before it is "running". */
+    const statusAfterStart = async (): Promise<ServiceStatus> => {
+      const deadline = Date.now() + startWaitMs;
+      let current = await status();
+      while (!current.running && Date.now() < deadline) {
+        await new Promise((done) => setTimeout(done, START_POLL_MS));
+        current = await status();
+      }
+      return current;
+    };
+
+    const bootout = async (): Promise<void> => {
+      const res = await runner("launchctl", ["bootout", target()]);
+      if (res.exitCode !== 0 && !isLaunchdNotLoaded(res)) {
+        const detail = res.stderr.trim() || res.stdout.trim() || `exit code ${res.exitCode}`;
+        throw new Error(`launchctl bootout ${target()} failed: ${detail}`);
+      }
+    };
+
     const requireInstalled = async (): Promise<void> => {
       if ((await readServiceFile(serviceFile)) === undefined) {
         throw new Error('Service is not installed. Run "atry-backlog service install" first.');
@@ -300,12 +329,12 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
         await writeFile(serviceFile, generateLaunchdPlist({ nodePath, cliPath, port, logFile }), "utf8");
         await runner("launchctl", ["bootout", target()]);
         await runOrThrow(runner, "launchctl", ["bootstrap", domain(), serviceFile]);
-        return status();
+        return statusAfterStart();
       },
       async uninstall(): Promise<ServiceStatus> {
         const content = await readServiceFile(serviceFile);
         const port = (content ? parsePortFromServiceFile(content, "darwin") : undefined) ?? DEFAULT_PORT;
-        await runner("launchctl", ["bootout", target()]);
+        await bootout();
         await rm(serviceFile, { force: true });
         return {
           installed: false,
@@ -322,15 +351,11 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
         if (kick.exitCode !== 0) {
           await runOrThrow(runner, "launchctl", ["bootstrap", domain(), serviceFile]);
         }
-        return status();
+        return statusAfterStart();
       },
       async stop(): Promise<ServiceStatus> {
         await requireInstalled();
-        const res = await runner("launchctl", ["bootout", target()]);
-        if (res.exitCode !== 0 && !isLaunchdNotLoaded(res)) {
-          const detail = res.stderr.trim() || res.stdout.trim() || `exit code ${res.exitCode}`;
-          throw new Error(`launchctl bootout ${target()} failed: ${detail}`);
-        }
+        await bootout();
         return status();
       },
       async restart(): Promise<ServiceStatus> {
@@ -339,7 +364,7 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
         if (kick.exitCode !== 0) {
           await runOrThrow(runner, "launchctl", ["bootstrap", domain(), serviceFile]);
         }
-        return status();
+        return statusAfterStart();
       },
       status,
     };
@@ -403,7 +428,10 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
     async uninstall(): Promise<ServiceStatus> {
       const content = await readServiceFile(serviceFile);
       const port = (content ? parsePortFromServiceFile(content, "linux") : undefined) ?? DEFAULT_PORT;
-      await runner("systemctl", ["--user", "disable", "--now", SYSTEMD_UNIT]);
+      const disable = ["--user", "disable", "--now", SYSTEMD_UNIT];
+      // Without a unit file there may be nothing to disable, so a failure is expected.
+      if (content === undefined) await runner("systemctl", disable);
+      else await runOrThrow(runner, "systemctl", disable);
       await rm(serviceFile, { force: true });
       await runOrThrow(runner, "systemctl", ["--user", "daemon-reload"]);
       return {

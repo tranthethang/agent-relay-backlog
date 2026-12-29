@@ -100,6 +100,11 @@ describe("service helpers", () => {
     expect(parsePortFromServiceFile(unit, "linux")).toBe(4949);
   });
 
+  it("escapes a dollar sign in systemd arguments but not in the program path", () => {
+    const unit = generateSystemdUnit({ nodePath: "/opt/$n/node", cliPath: "/home/u/$HOME/cli.js", port: 4747 });
+    expect(unit).toContain('ExecStart="/opt/$n/node" "/home/u/$$HOME/cli.js" --no-open --port 4747');
+  });
+
   it("parses launchctl print and systemctl show outputs", () => {
     expect(
       parseLaunchctlPrint(`
@@ -193,6 +198,52 @@ describe("ServiceManager (darwin / launchd)", () => {
     expect(removed.running).toBe(false);
     expect(existsSync(installed.serviceFile)).toBe(false);
     expect(calls[0]).toEqual({ command: "launchctl", args: ["bootout", `gui/501/${LAUNCHD_LABEL}`] });
+  });
+
+  const darwinManager = (runner: CommandRunner, startWaitMs?: number) =>
+    createServiceManager({
+      platform: "darwin",
+      homeDir,
+      uid: 501,
+      nodePath: "/usr/local/bin/node",
+      cliPath: "/usr/local/lib/dist/cli.js",
+      runner,
+      startWaitMs,
+    });
+
+  it("waits for launchd to report running after install, start, and restart", async () => {
+    let prints = 0;
+    const { runner } = mockRunner((_cmd, args) => {
+      if (args[0] !== "print") return undefined;
+      const state = prints++ === 0 ? "xpcproxy" : "running";
+      return { exitCode: 0, stdout: `state = ${state}\npid = 1234\n`, stderr: "" };
+    });
+    const mgr = darwinManager(runner);
+    for (const action of [() => mgr.install(), () => mgr.start(), () => mgr.restart()]) {
+      prints = 0;
+      expect(await action()).toMatchObject({ running: true, pid: 1234 });
+      expect(prints).toBe(2);
+    }
+  });
+
+  it("reports a service that never starts as not running", async () => {
+    const { runner } = mockRunner((_cmd, args) =>
+      args[0] === "print" ? { exitCode: 0, stdout: "state = spawn scheduled\n", stderr: "" } : undefined,
+    );
+    expect((await darwinManager(runner, 10).install()).running).toBe(false);
+  });
+
+  it("keeps the plist when bootout fails on uninstall", async () => {
+    let fail = false;
+    const { runner } = mockRunner((_cmd, args) => {
+      if (args[0] === "bootout" && fail) return { exitCode: 1, stdout: "", stderr: "Operation not permitted" };
+      return args[0] === "print" ? { exitCode: 0, stdout: "state = running\n", stderr: "" } : undefined;
+    });
+    const mgr = darwinManager(runner);
+    const { serviceFile } = await mgr.install();
+    fail = true;
+    await expect(mgr.uninstall()).rejects.toThrow(/Operation not permitted/);
+    expect(existsSync(serviceFile)).toBe(true);
   });
 
   it("rejects _npx install and surfaces launchctl stderr on failure", async () => {
@@ -297,6 +348,24 @@ describe("ServiceManager (linux / systemd --user)", () => {
       { command: "systemctl", args: ["--user", "disable", "--now", SYSTEMD_UNIT] },
       { command: "systemctl", args: ["--user", "daemon-reload"] },
     ]);
+  });
+
+  it("keeps the unit file when disable fails on uninstall", async () => {
+    let fail = false;
+    const { runner } = mockRunner((_cmd, args) =>
+      fail && args.includes("disable") ? { exitCode: 1, stdout: "", stderr: "Access denied" } : undefined,
+    );
+    const mgr = createServiceManager({
+      platform: "linux",
+      homeDir,
+      nodePath: "/usr/bin/node",
+      cliPath: "/usr/lib/dist/cli.js",
+      runner,
+    });
+    const { serviceFile } = await mgr.install();
+    fail = true;
+    await expect(mgr.uninstall()).rejects.toThrow(/Access denied/);
+    expect(existsSync(serviceFile)).toBe(true);
   });
 
   it("rejects start/stop/restart when not installed and surfaces systemctl stderr", async () => {
