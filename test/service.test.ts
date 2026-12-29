@@ -262,6 +262,18 @@ describe("ServiceManager (linux / systemd --user)", () => {
     ]);
 
     calls.length = 0;
+    const reinstalled = await mgr.install(4900);
+    expect(reinstalled.installed).toBe(true);
+    expect(reinstalled.running).toBe(true);
+    expect(reinstalled.port).toBe(4900);
+    expect(calls.slice(0, 4)).toEqual([
+      { command: "systemctl", args: ["--user", "daemon-reload"] },
+      { command: "systemctl", args: ["--user", "enable", "--now", SYSTEMD_UNIT] },
+      { command: "systemctl", args: ["--user", "restart", SYSTEMD_UNIT] },
+      { command: "systemctl", args: ["--user", "show", "-p", "ActiveState", "-p", "MainPID", SYSTEMD_UNIT] },
+    ]);
+
+    calls.length = 0;
     const stopped = await mgr.stop();
     expect(stopped.running).toBe(false);
     expect(calls[0]).toEqual({ command: "systemctl", args: ["--user", "stop", SYSTEMD_UNIT] });

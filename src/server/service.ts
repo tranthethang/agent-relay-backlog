@@ -390,10 +390,14 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
   return {
     async install(port = DEFAULT_PORT): Promise<ServiceStatus> {
       assertNotNpxInstall(cliPath);
+      const existed = (await readServiceFile(serviceFile)) !== undefined;
       await mkdir(dirname(serviceFile), { recursive: true });
       await writeFile(serviceFile, generateSystemdUnit({ nodePath, cliPath, port }), "utf8");
       await runOrThrow(runner, "systemctl", ["--user", "daemon-reload"]);
       await runOrThrow(runner, "systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
+      if (existed) {
+        await runOrThrow(runner, "systemctl", ["--user", "restart", SYSTEMD_UNIT]);
+      }
       return status();
     },
     async uninstall(): Promise<ServiceStatus> {
