@@ -245,6 +245,16 @@ describe("Timeline", () => {
           act(() => notify?.(box));
           const ticks = [...container.querySelectorAll("[data-tick]")];
           expect(ticks.length).toBeGreaterThanOrEqual(2);
+          // jsdom has no layout, so use the width of a wide character.
+          let right = -Infinity;
+          for (const label of container.querySelectorAll("[data-tick] text")) {
+            const x = Number(label.getAttribute("x"));
+            const width = label.textContent!.length * 7.2;
+            const anchor = label.getAttribute("text-anchor");
+            const left = anchor === "start" ? x : anchor === "end" ? x - width : x - width / 2;
+            expect(left).toBeGreaterThan(right);
+            right = left + width;
+          }
           // Tick labels are hidden from screen readers.
           expect(ticks[0]!.closest('[aria-hidden="true"]')).toBeTruthy();
         }
