@@ -1,15 +1,12 @@
 {
-	"folders": [
-		{
-			"name": "agent-relay-backlog",
-			"path": "."
-		},
-		{
-			"name": "agent-relay",
-			"path": "../agent-relay"
-		},
-		{
-			"path": "../Backlog.md"
-		}
-	]
+  "folders": [
+    {
+      "name": "agent-relay-backlog",
+      "path": ".",
+    },
+    {
+      "name": "agent-relay",
+      "path": "../agent-relay",
+    },
+  ],
 }
