@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IDLE_MS } from "../src/shared/types.ts";
 import type {
   KnowledgeItem,
   RunDetail,
@@ -785,6 +786,39 @@ describe("run times", () => {
       view.unmount();
     } finally {
       intervals.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("turns the whole page idle when the limit passes while it is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const now = Date.parse("2026-12-29T12:00:00.000Z");
+      vi.setSystemTime(now);
+      const start = new Date(now - IDLE_MS + 5000).toISOString();
+      lifecycle = "implementing";
+      planTasks = [task("T1", { status: "in-progress" })];
+      timing = {
+        stages: [{ stage: "implement", spans: [{ start, end: null }], total: null }],
+        tasks: [{ id: "T1", spans: [{ start, end: null }], total: null, extra: null }],
+        stageTime: null,
+        first: start,
+        last: start,
+      };
+      openRun();
+      const view = render(<App />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(taskRow("T1").textContent).toContain("(running)");
+
+      await act(() => vi.advanceTimersByTimeAsync(8000));
+      expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+        "fill-stopped",
+      );
+      expect(document.querySelector("article header")!.textContent).toContain("No activity since");
+      expect(view.container.textContent).not.toContain("(running)");
+      expect(vi.getTimerCount()).toBe(0);
+      view.unmount();
+    } finally {
       vi.useRealTimers();
     }
   });

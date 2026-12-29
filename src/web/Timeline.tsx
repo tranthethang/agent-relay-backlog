@@ -76,7 +76,8 @@ function formatTick(ms: number, withDate: boolean): string {
   return withDate ? `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${time}` : time;
 }
 
-const estimateWidth = (text: string) => text.length * 7.2 + 10;
+const CHAR_WIDTH = 7.2;
+const estimateWidth = (text: string) => text.length * CHAR_WIDTH + 10;
 
 /** Map times to the axis. Each long gap between the intervals becomes a break of a fixed width. */
 function axis(intervals: Interval[], boxWidth: number | null) {
@@ -115,7 +116,8 @@ function axis(intervals: Interval[], boxWidth: number | null) {
 
   // Reserve horizontal bounds for break duration labels so time ticks never overlap them.
   const reserved: [number, number][] = breaks.map((gap) => {
-    const w = estimateWidth(formatDuration(gap.time));
+    // Without the padding, so that a text such as "11h 45m" fits in BREAK_WIDTH.
+    const w = formatDuration(gap.time).length * CHAR_WIDTH;
     return [gap.x - w / 2, gap.x + w / 2];
   });
 

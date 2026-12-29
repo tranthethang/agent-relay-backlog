@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  IDLE_MS,
   LONG_TASK_MS,
   type Finding,
   type KnowledgeItem,
@@ -596,6 +597,19 @@ function RunNotes({ notes }: { notes: RunNote[] }) {
   );
 }
 
+/** Draw the page again when an open run becomes idle, so that every part changes at the same time. */
+function useIdleDeadline(run: RunDetail | undefined): void {
+  const [, redraw] = useState(0);
+  const last = run && isActive(run) ? run.timing.last : null;
+  useEffect(() => {
+    if (!last) return;
+    const wait = Date.parse(last) + IDLE_MS + 1 - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => redraw((value) => value + 1), wait);
+    return () => clearTimeout(timer);
+  }, [last]);
+}
+
 export function RunPage(props: PageProps & { name: string }) {
   const path = `/api/projects/${props.projectId}/runs/${props.name}`;
   const { data, error } = useData<RunResponse>(path, props.version);
@@ -603,6 +617,7 @@ export function RunPage(props: PageProps & { name: string }) {
   const show = useCallback((id: string) => setReveal({ id }), []);
   useAnchor(data !== undefined, show);
   useTitle(data?.run.title, props.projectName);
+  useIdleDeadline(data?.run);
   if (!data) return <Status error={error} />;
   const { run } = data;
   const { planTasks, reviews, knowledge } = run;

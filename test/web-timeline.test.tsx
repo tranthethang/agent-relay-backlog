@@ -73,6 +73,15 @@ describe("Timeline", () => {
     expect(short.container.querySelector("line[stroke-dasharray]")).toBeNull();
   });
 
+  it("labels the time after a break whose length is a long text", () => {
+    const resume = 60 + 11 * 60 + 45;
+    const { container } = show({ plan: [span(0, 60)], implement: [span(resume, resume + 60)] });
+    expect(screen.getByText("11h 45m")).toBeTruthy();
+    const start = bars(rowsOf(container)[1]!)[0]!.x;
+    const ticks = [...container.querySelectorAll("[data-tick] line")];
+    expect(ticks.map((line) => Number(line.getAttribute("x1")))).toContain(start);
+  });
+
   it("gives a short span 2 pixels", () => {
     const second: Span = { start: at(0), end: "2026-01-01T00:00:01.000Z" };
     const { container } = show({ plan: [second], implement: [span(1, 25)] });
