@@ -22,19 +22,31 @@ function MissingProject({ project }: { project: ProjectStatus }) {
   );
 }
 
-export function ProjectView({ project }: { project: ProjectStatus }) {
+export function ProjectView({
+  project,
+  onClosed,
+}: {
+  project: ProjectStatus;
+  onClosed?: () => void;
+}) {
   const [cache] = useState(() => new Map<string, unknown>());
   if (!project.exists) return <MissingProject project={project} />;
   return (
     <DataCache value={cache}>
-      <ProjectPages project={project} />
+      <ProjectPages project={project} onClosed={onClosed} />
     </DataCache>
   );
 }
 
-function ProjectPages({ project }: { project: ProjectStatus }) {
+function ProjectPages({
+  project,
+  onClosed,
+}: {
+  project: ProjectStatus;
+  onClosed?: () => void;
+}) {
   const url = useUrl();
-  const version = useChanges(project.id);
+  const version = useChanges(project.id, onClosed);
   const [, , , section, name] = url.pathname.split("/");
   const props = { projectId: project.id, projectName: project.name, version };
 

@@ -100,9 +100,15 @@ export function App() {
         {error && <Alert className="mb-6">{error}</Alert>}
         {projects &&
           (project ? (
-            <ProjectView key={`${project.id}:${project.path}`} project={project} />
+            <ProjectView
+              key={`${project.id}:${project.path}`}
+              project={project}
+              onClosed={() => void reload()}
+            />
           ) : id ? (
             <Alert>No project has the id “{id}”. Choose a project or add one.</Alert>
+          ) : url.pathname !== "/" ? (
+            <Alert>Page not found.</Alert>
           ) : (
             projects.length === 0 && (
               <Empty className="py-28">

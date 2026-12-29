@@ -22,10 +22,10 @@ import type {
   TaskState,
 } from "../shared/types.ts";
 import type { RunStats } from "./stats.ts";
-import { parseEvents, runTiming } from "./timing.ts";
+import { inCompletionOrder, parseEvents, runOutcome, runTiming, type RunEvent } from "./timing.ts";
 
 export const MAX_FILE_SIZE = 2 * 1024 * 1024;
-export type RunContent = Omit<RunDetail, "timing">;
+export type RunContent = Omit<RunDetail, "timing" | "outcome">;
 
 const RUN_NAME = /^(\d{8})-(\d{10,11})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const BRAINSTORM_NAME = /^(\d{8})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
@@ -141,37 +141,65 @@ export class ProjectReader {
     }
   }
 
-  /** Timing from events.jsonl. A bad line is skipped and reported once for the file. */
-  private async timing(name: string, problems: Problem[]): Promise<RunTiming> {
+  /** Parsed events from events.jsonl. A bad line is skipped and reported once for the file. */
+  private async events(name: string, problems: Problem[]): Promise<RunEvent[]> {
     const file = `${name}/events.jsonl`;
     const { events, bad, firstBad } = parseEvents(await this.readText(file, problems));
     if (bad) {
       const lines = bad === 1 ? "1 bad line" : `${bad} bad lines`;
       problems.push({ file, reason: `Skipped ${lines}, first at line ${firstBad}` });
     }
-    return runTiming(events);
+    return events;
   }
 
-  private async summary(name: string): Promise<RunSummary> {
+  /** Timing from events.jsonl. */
+  private async timing(name: string, problems: Problem[]): Promise<RunTiming> {
+    return runTiming(await this.events(name, problems));
+  }
+
+  private async summary(name: string): Promise<{ summary: RunSummary; index: Json | undefined }> {
     const [, ymd = "", id = "", slug = ""] = RUN_NAME.exec(name) ?? [];
     const problems: Problem[] = [];
     const run = await this.readJson(`${name}/run.json`, problems);
+    const index = await this.readJson(`${name}/10-plan/index.json`, problems);
     const state = isObject(run?.state) ? run.state : {};
-    const tasks: TaskState[] = objects(state.tasks).map((task) => ({
+    const runTasks: TaskState[] = objects(state.tasks).map((task) => ({
       id: text(task.id),
       status: text(task.status),
     }));
+    const indexIds = objects(index?.tasks)
+      .map((task) => text(task.id))
+      .filter((taskId) => TASK_ID.test(taskId));
+    let tasks: TaskState[];
+    if (indexIds.length === 0) {
+      tasks = runTasks;
+    } else {
+      const status = new Map(runTasks.map((task) => [task.id, task.status]));
+      const order = (taskId: string) =>
+        TASK_ID.test(taskId) ? taskNumber(taskId) : Number.POSITIVE_INFINITY;
+      const ids = [...new Set([...indexIds, ...runTasks.map((task) => task.id)])].sort(
+        (a, b) => order(a) - order(b),
+      );
+      tasks = ids.map((taskId) => ({ id: taskId, status: status.get(taskId) ?? "" }));
+    }
     return {
-      name,
-      ymd,
-      id,
-      slug,
-      title: text(run?.title) || slug,
-      lifecycle: text(state.lifecycle),
-      stage: text(state.stage),
-      approved: state.approved === true,
-      tasks,
-      problems,
+      summary: {
+        name,
+        ymd,
+        id,
+        slug,
+        title: text(run?.title) || slug,
+        lifecycle: text(state.lifecycle),
+        stage: text(state.stage),
+        approved: state.approved === true,
+        rounds: {
+          self: await this.rounds(name, "self"),
+          cross: await this.rounds(name, "cross"),
+        },
+        tasks,
+        problems,
+      },
+      index,
     };
   }
 
@@ -195,16 +223,16 @@ export class ProjectReader {
   async runs(): Promise<RunsResponse> {
     const problems: Problem[] = [];
     const names = await this.runNames(problems);
-    return { runs: await Promise.all(names.map((name) => this.summary(name))), problems };
+    const entries = await Promise.all(names.map((name) => this.summary(name)));
+    return { runs: entries.map((entry) => entry.summary), problems };
   }
 
   /** Run content without timing from events.jsonl. */
   async runContent(name: string): Promise<RunContent | undefined> {
     if (!RUN_NAME.test(name) || !(await this.isDirectory(name))) return undefined;
-    const summary = await this.summary(name);
+    const { summary, index } = await this.summary(name);
     const { problems } = summary;
     const overview = await this.readText(`${name}/10-plan/overview.md`, problems);
-    const index = await this.readJson(`${name}/10-plan/index.json`, problems);
     const planned = new Map(objects(index?.tasks).map((task) => [text(task.id), task]));
     const status = new Map(summary.tasks.map((task) => [task.id, task.status]));
     const files = [
@@ -238,14 +266,17 @@ export class ProjectReader {
   async run(name: string): Promise<RunDetail | undefined> {
     const content = await this.runContent(name);
     if (!content) return undefined;
-    const timing = await this.timing(name, content.problems);
-    return { ...content, timing };
+    const events = await this.events(name, content.problems);
+    const reviews = inCompletionOrder(content.reviews, events);
+    return { ...content, reviews, timing: runTiming(events), outcome: runOutcome(events) };
   }
 
   /** What the project stats need from a run. It reads no Markdown file. */
   async runStats(name: string): Promise<RunStats> {
-    const { ymd, title, lifecycle, problems } = await this.summary(name);
-    const index = await this.readJson(`${name}/10-plan/index.json`, problems);
+    const {
+      summary: { ymd, title, lifecycle, problems },
+      index,
+    } = await this.summary(name);
     const found: Finding[] = [];
     for (const kind of ["self", "cross"] as const) {
       const { folder, files } = await this.reviewFiles(name, kind, problems);
@@ -269,6 +300,12 @@ export class ProjectReader {
     const folder = `${name}/${kind === "self" ? "30-self-review" : "40-cross-review"}`;
     const files = (await this.list(folder, problems)).filter((file) => REVIEW_FILE.test(file));
     return { folder, files };
+  }
+
+  /** An unreadable folder counts as empty here. The run page reports it. */
+  private async rounds(name: string, kind: Review["kind"]): Promise<number> {
+    const { files } = await this.reviewFiles(name, kind, []);
+    return new Set(files.map(stem)).size;
   }
 
   private async reviews(name: string, kind: Review["kind"], problems: Problem[]) {

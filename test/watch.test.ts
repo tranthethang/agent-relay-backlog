@@ -141,6 +141,22 @@ describe("WatchHub", () => {
     await expect.poll(() => client.ended).toBe(true);
     await expect.poll(() => hub.size).toBe(0);
   });
+
+  it("closes all clients, watchers, and timers on hub.close()", async () => {
+    await mkdir(data);
+    const open = () =>
+      process.getActiveResourcesInfo().filter((name) => /FSEvent|FSWatch|StatWatch/i.test(name))
+        .length;
+    const before = open();
+    const first = await connect();
+    const second = await connect();
+    await expect.poll(() => hub.size).toBe(1);
+    hub.close();
+    expect(hub.size).toBe(0);
+    await expect.poll(() => first.ended).toBe(true);
+    await expect.poll(() => second.ended).toBe(true);
+    await expect.poll(open).toBe(before);
+  });
 });
 
 describe("/api/projects/<id>/events", () => {

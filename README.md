@@ -1,13 +1,52 @@
 # agent-relay-backlog
 
-A local, read-only web viewer for the `.agent-relay` data that
-[agent-relay](https://github.com/tranthethang/agent-relay) writes. It manages several projects and
-shows one at a time: runs, plans, task reports, reviews, distilled knowledge, brainstorms, stats, and
-search.
+> A local, read-only web viewer for `.agent-relay` data written by [agent-relay](https://github.com/tranthethang/agent-relay).
 
-## Install
+![agent-relay-backlog cover: runs, timeline, search, and stats over .agent-relay files](assets/screenshot.jpg)
 
-The package is not on npm until the first release. Until then, run it from a clone:
+Use it to browse runs, plans, task reports, reviews, distilled knowledge, brainstorms, stats, and search results in one browser window.
+
+## Overview
+
+Raw `.agent-relay` folders split one run across JSON files, Markdown plans, task reports, reviews, and an event log. Reading them in a terminal or file tree gets slow once you track more than a few runs. `atry-backlog` reads those files directly, watches them for changes, and renders them locally on `127.0.0.1`.
+
+### Key features
+
+- **Multi-project switcher.** Register several projects and open each one at its own URL (`/p/<id>`).
+- **Live updates.** Pages refresh automatically when files inside `.agent-relay` change.
+- **Run views.** Follow the relay track, stage and task timings, timeline bars, dependency graphs, and distilled knowledge.
+- **Full-text search.** Search across titles, slugs, plans, task reports, review findings, knowledge items, and brainstorm notes.
+- **Project stats.** Review stage time, calendar time, medians, p90 values, long tasks, monthly volume, and review findings.
+- **Strict read-only access.** The server never edits a registered project and never calls the `atry` CLI.
+
+### Who it is for
+
+This viewer fits developers who run `agent-relay` workflows. It shows history, timings, and review findings without editing files on disk.
+
+Do not use it if you need to approve, close, or edit runs. Do not use it for memory recall, a memory graph, or context hooks. It shows one project at a time and serves local requests only.
+
+## Quick Start
+
+### Prerequisites
+
+Install Node.js 22 or newer.
+
+### Install
+
+Run the latest release with `npx`:
+
+```sh
+npx @tranthethang/agent-relay-backlog
+```
+
+Or install it globally:
+
+```sh
+npm install -g @tranthethang/agent-relay-backlog
+atry-backlog
+```
+
+To run from a source clone instead:
 
 ```sh
 npm ci
@@ -15,121 +54,164 @@ npm run build
 node dist/cli.js
 ```
 
-After the first release, run it with `npx` or install it:
+### Run your first view
 
-```sh
-npx @tranthethang/agent-relay-backlog
-npm install -g @tranthethang/agent-relay-backlog
-atry-backlog
+Start the server in your terminal. You will see:
+
+```text
+atry-backlog is running at http://127.0.0.1:4747/
 ```
 
-It needs Node.js 22 or newer.
+Your browser opens automatically. Stop the server with Ctrl+C.
 
-## Use
+Without `--port`, the CLI binds to port `4747`, or the next free port up to `4766`.
 
-`atry-backlog` starts a server on `127.0.0.1` and opens your browser. It runs in the foreground.
-Stop it with Ctrl+C.
+## Usage
 
-| Flag         | Meaning                                  |
+### CLI flags
+
+| Flag         | Action                                   |
 | ------------ | ---------------------------------------- |
 | `--port <n>` | Listen on port `n`. Fail when it is busy. |
-| `--no-open`  | Do not open the browser.                 |
-| `--help`     | Show the help.                           |
-| `--version`  | Show the version.                        |
+| `--no-open`  | Start the server without opening a browser. |
+| `--help`     | Print help text.                         |
+| `--version`  | Print the package version.               |
 
-Without `--port`, it uses port `4747`, or the next free port up to `4766`.
+### Background service (macOS and Linux)
 
-## Projects
+Run `atry-backlog` in the background and start it automatically at login. Install the package globally first — `service install` rejects ephemeral `npx` cache paths:
 
-Open the project menu in the header. Select **Add project** and give a name and the absolute path of a
-project directory. The same menu switches projects and has **Edit project**. Each project has its own address, `/p/<id>`, so two tabs can
-show two projects. **Remove from list** takes a project off the list and deletes no file.
+```sh
+npm install -g @tranthethang/agent-relay-backlog
+atry-backlog service install
+```
 
-The list is stored in `~/.agent-relay/projects.json`. It is the only file the viewer writes. When the
-file cannot be read, the viewer says so and does not overwrite it.
+Available service commands:
 
-The page updates when files in `.agent-relay` change.
-## Search
+| Command | Action |
+| ------- | ------ |
+| `atry-backlog service install [--port <n>]` | Write the user service file and start it. Without `--port`, keep the port of the installed service, or use `4747`. Fails if another process holds the port. |
+| `atry-backlog service uninstall` | Stop and remove the service file. Keeps `~/.agent-relay/projects.json`. |
+| `atry-backlog service start` | Start the installed service. |
+| `atry-backlog service stop` | Stop the running service. |
+| `atry-backlog service restart` | Restart the service. |
+| `atry-backlog service status` | Show installed/running state, PID, URL, service file, and log location. |
 
-Search reads titles, slugs, plans, task reports, review findings, distilled knowledge, and brainstorm
-notes with their open questions. It ignores case and Vietnamese marks. A result must hold every word.
+Platform files and logs:
 
-| Type                  | To find                                     |
-| --------------------- | ------------------------------------------- |
-| `close gate`          | Both words, in any order.                   |
-| `"close gate"`        | The exact phrase.                           |
-| `close -gate`         | `close`, but not `gate`.                    |
-| `--no-verify`         | A command flag, as it is written.           |
-| `20261216`            | The runs and brainstorms of a day.          |
+- **macOS (`launchd`):** LaunchAgent at `~/Library/LaunchAgents/io.agent-relay.backlog.plist`; stdout and stderr log to `~/.agent-relay/backlog.log`.
+- **Linux (`systemd --user`):** Unit file at `~/.config/systemd/user/atry-backlog.service`; view logs with `journalctl --user -u atry-backlog`.
 
-When nothing matches a plain-word query exactly, search falls back to approximate matching for typing
-errors (one-letter edits or swapped adjacent letters) and marks the results as approximate. Queries
-with `"phrases"`, `-word`, or `--flag` stay exact and do not use the fallback.
+If you upgrade Node.js and the Node binary path changes (for example via `nvm`, `fnm`, or Homebrew), re-run `atry-backlog service install` to update the service file with the new path. The service keeps its port.
 
-The search page shows the best match first, or the newest or oldest. It can show only titles, plans,
-reports, reviews, knowledge, or brainstorm notes.
+### Manage projects
 
-## Runs
+Open the project menu in the header. Select **Add project**, then enter a name and the absolute path to a project directory.
 
-Runs that still need work come first, then the others by month. Each run shows its relay track: green
-for a stage that is done, yellow for the current stage, and grey for a run that was abandoned.
+Use the same menu to switch projects or select **Edit project**. Each project loads at `/p/<id>`, so you can view two projects side by side in separate tabs. Select **Remove from list** to unregister a project without deleting any file on disk.
 
-Select a column head to sort by it. Select it again for the other direction, and once more for the usual
-order. A phone has a sort menu in its place. The brainstorm list also has a filter and a sort menu. The
-filters and the sort are in the address, so a link keeps them.
+The viewer stores your project list in `~/.agent-relay/projects.json`. That is the only file the web server writes. If that file cannot be read, the viewer reports the error and refuses to overwrite it.
 
-A run page starts with the same track. Select a stage to go to it. Tasks are collapsed, except the ones
-in progress.
+### Inspect runs, timelines, and knowledge
 
-A run with distilled knowledge in `90-distill/knowledge/` has a **Knowledge** section after the
-reviews. Each item shows its type, origin, text, scope, and evidence. The viewer does not show
-`90-distill/manifest.json`.
+Active runs appear first, followed by older runs grouped by month. Each row shows its relay track: green for done stages, yellow for the active stage, and grey for abandoned runs.
 
-A run page shows these times:
+Select a column header to sort the table. Select it again to reverse the order, and a third time to restore the default. On narrow screens, a sort menu replaces the headers. The brainstorm list also supports filtering and sorting. Filters and sort order stay in the URL, so copied links keep your view.
 
-- **Stage time**: the times of the run's stages, added together. Each stage also shows its own time.
-- **Calendar time**: from the first event of the run to the last one.
-- The time of each task. A task over 60 minutes has the words **Over 60 min**. A task in progress counts
-  up and is marked as running.
+A run page opens with the same relay track. Select any stage to jump straight to it. Tasks start collapsed, except tasks in progress. When a run has a waived review or a close reason in `events.jsonl`, the header shows it as plain text (`Review waived: …` or `Closed with a note: …`). Each review section also displays its test result (`Tests passed`, `Tests failed (exit N)` with duration, or `No test command`), and a review cell in the relay track flags **Tests failed** when its last review failed tests.
 
-The **Timeline** draws each stage and task as a bar on one time axis. A wait of more than 30 minutes in
-which no stage or task runs is shortened, and the break shows its real length. Point at a bar, or move
-to it with Tab, to see its start, end, and time. A task bar opens its task.
+If a run has distilled knowledge under `90-distill/knowledge/`, a **Knowledge** section appears after the reviews. Each item shows its type, origin, text, scope, and evidence. The viewer ignores `90-distill/manifest.json`.
 
-An open task shows its size: **Planned files**, **Files outside the plan**, and **Time**.
+Each run page displays these elapsed times from `events.jsonl`:
 
-The Tasks section starts with a graph of the task dependencies. An arrow goes from a task to each task
-that depends on it. The graph is hidden when it says no more than the list: with fewer than two tasks,
-with tasks in one straight chain, or without any dependency. It is also hidden when the dependencies
-form a loop.
+- **Stage time:** the sum of each stage's durations. Each stage also shows its own time, and a running stage counts up live in the relay track.
+- **Calendar time:** the span from the first event of the run to the last.
+- **Task time:** the elapsed time per task. Tasks over 60 minutes carry an **Over 60 min** label. Tasks in progress count up live.
 
-| Key                  | Action                                                   |
-| -------------------- | -------------------------------------------------------- |
-| `⌘K` or `Ctrl+K`     | Find a run, a brainstorm, or a text, or switch projects. |
-| `/`                  | Go to the text filter of the page.                       |
+The **Timeline** plots stages and tasks on one responsive time axis with local-time labels and a legend listing only the bar colors present (`Stage`, `Task`, `Running`, `Not finished`). Idle gaps longer than 30 minutes collapse into a break showing the real gap length. If an active run has had no new event for more than 24 hours, the header shows **No activity since** with the last event time, open tasks show **No data**, and open timeline bars stop at the last event instead of ticking. Hover over a bar or focus it with Tab to inspect its start, end, and duration. Select a task bar to open that task.
 
-## Stats
+Open tasks also display their size: **Planned files**, **Files outside the plan**, and **Time**.
 
-The **Stats** page adds up the runs of one project:
+The Tasks section starts with a dependency graph when it adds information. Arrows run from each task to the tasks that depend on it. The graph stays hidden with fewer than two tasks or no dependencies. It also hides straight chains and dependency loops.
 
-- **Stage time**: the stage times of all runs, added together.
-- **Calendar time**: from the first event of the project to the last one.
-- The count, median, p90, mean, and longest time of a task, of each stage, and of a run. Only finished
-  tasks and stages count.
-- The tasks over 60 minutes, longest first. Each one links to its task.
-- The runs of each month, and the findings of each severity with the number that are open.
+### Search
 
-## Limits
+Search reads titles, slugs, plans, task reports, review findings, distilled knowledge, and brainstorm notes with their open questions. It ignores letter case and Vietnamese diacritics. Every word in a query must match.
 
-- Read-only. It does not approve, close, or edit a run.
-- Local only. It listens on `127.0.0.1` and rejects requests for another host.
-- No memory features: no recall, memory graph, or context hooks.
-- A time is elapsed time, not working time, and can include a pause. A run without `events.jsonl` has
-  no times.
-- One project at a time. There is no view across projects.
-- A file over 2 MB is not shown. Search shows at most 500 results.
+| Query          | Result                                  |
+| -------------- | --------------------------------------- |
+| `close gate`   | Both words, in any order.               |
+| `"close gate"` | The exact phrase.                       |
+| `close -gate`  | Matches `close`, excludes `gate`.       |
+| `--no-verify`  | The command flag as written.            |
+| `20261216`     | Runs and brainstorms from that date.    |
+
+When an exact plain-word query finds nothing, search falls back to approximate matching for typing errors. It handles single-letter edits and swapped adjacent letters, then labels those hits as approximate. Queries with `"phrases"`, `-word`, or `--flag` stay exact.
+
+Sort search results by best match, newest, or oldest. Filter by scope to see only titles, plans, reports, reviews, knowledge, or brainstorm notes.
+
+### Stats
+
+The **Stats** page aggregates one project's runs:
+
+- **Stage time:** the sum of stage times across all runs.
+- **Calendar time:** the span from the project's first event to its last.
+- **Distributions:** count, median, p90, mean, and max time for tasks, stages, and runs. Only finished items count.
+- **Long tasks:** tasks over 60 minutes, sorted longest first, with links back to each task.
+- **Volume and reviews:** runs per month and review findings grouped by severity, showing how many were open when each review round recorded them (each round counts by itself).
+
+### Keyboard shortcuts
+
+| Key              | Action                                                   |
+| ---------------- | -------------------------------------------------------- |
+| `⌘K` or `Ctrl+K` | Find a run, brainstorm, or text, or switch projects.     |
+| `/`              | Jump to the text filter on the current page.             |
+
+## Project Structure
+
+```text
+src/cli.ts            CLI flags, port binding, browser opener
+src/server/           HTTP server, registry, reader, search, fuzzy fallback, timing, stats, file watcher
+src/shared/           Shared API types and search query parser
+src/web/              React + Vite frontend using Tailwind and shadcn/ui (Base UI)
+test/                 Vitest suites and .agent-relay fixtures
+scripts/              Tarball smoke test and release version script
+```
+
+All project reads pass through `src/server/reader.ts`, which keeps every resolved path inside `.agent-relay`. For architecture rules and contributor notes meant for AI agents, see [AGENTS.md](AGENTS.md).
+
+## Development
+
+Run the type check, build, tests, and package smoke test:
+
+```sh
+npm run check          # Type check with tsc
+npm run build          # Bundle server into dist/ and web app into dist/web/
+npm test               # Build, then run Vitest
+node scripts/smoke.mjs # Pack and verify the tarball after a build
+```
+
+Keep bundled libraries in `devDependencies`. Follow the security and color token rules documented in [AGENTS.md](AGENTS.md).
+
+## Troubleshooting
+
+| Problem | Solution |
+| ------- | -------- |
+| Port `4747` is busy | Omit `--port` so the CLI tries ports up to `4766`, or pass a free port with `--port <n>`. |
+| Browser does not open | Copy the printed `http://127.0.0.1:<port>/` URL into your browser, or run with `--no-open`. |
+| `~/.agent-relay/projects.json` fails to load | Check the file for invalid JSON or permissions. The viewer leaves it untouched until you fix or replace it. |
+| A run shows no times | Confirm the run folder contains a readable `events.jsonl`. |
+| A file is missing from a run | Check if the file exceeds the 2 MB limit or has an unreadable format. |
+| A project directory is moved or deleted | When the live event stream closes, the open page reloads the project list and shows **The directory does not exist** without a page refresh. Edit or remove the project from the header menu, or reload after restoring the directory. |
+
+## Known Limits
+
+- Read-only. It never approves, closes, or edits a run.
+- Local only. It listens on `127.0.0.1` and rejects requests for other hosts.
+- Times measure elapsed wall time, not active working time, so pauses count.
+- One project shows at a time, with no cross-project view.
+- Files larger than 2 MB are skipped. Search returns at most 500 results.
 
 ## License
 
-[GPL-3.0](LICENSE). The idea of a local web view over files in a repository comes from
-[Backlog.md](https://github.com/MrLesk/Backlog.md). No Backlog.md code is included.
+[GPL-3.0](LICENSE). The published package includes `dist/THIRD_PARTY_NOTICES.md` with license notices for all bundled libraries and fonts. The idea of a local web viewer over repository files comes from [Backlog.md](https://github.com/MrLesk/Backlog.md). No Backlog.md code is included.

@@ -5,18 +5,23 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  IDLE_MS,
   LONG_TASK_MS,
   type Finding,
   type KnowledgeItem,
   type Review,
+  type ReviewTests,
   type RunDetail,
+  type RunNote,
   type RunResponse,
   type RunTask,
+  type StageTiming,
   type TaskTiming,
 } from "../shared/types.ts";
 import {
   Alert,
   Copyable,
+  formatDateTime,
   Inline,
   LifecycleTag,
   Problems,
@@ -29,7 +34,16 @@ import {
 } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
-import { isActive, LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
+import {
+  isActive,
+  isIdle,
+  Leg,
+  legs,
+  Rounds,
+  roundsOf,
+  STAGES,
+  type Stage,
+} from "./relay.tsx";
 import { formatDate, formatDuration, plural, sentence, withoutTitle } from "./text.ts";
 import { TaskGraph, taskIcon } from "./TaskGraph.tsx";
 import { Timeline } from "./Timeline.tsx";
@@ -39,6 +53,8 @@ const planId = (task: RunTask) => `10-plan/${task.id}.md`;
 const reportId = (task: RunTask) => `20-implement/${task.id}.md`;
 const reviewId = (review: Review) =>
   `${review.kind === "self" ? "30-self-review" : "40-cross-review"}/${review.round}.md`;
+const reviewRef = (review: Review) =>
+  `${review.kind === "self" ? "30-self-review" : "40-cross-review"}/${review.round}.json`;
 const knowledgeId = (item: KnowledgeItem) => `90-distill/knowledge/${item.file}`;
 const reviewName = (review: Review) =>
   `${review.kind === "self" ? "Self-review" : "Cross-review"} ${review.round}`;
@@ -54,14 +70,43 @@ interface Reveal {
 const openCount = (review: Review) =>
   review.findings.filter((finding) => finding.status === "open").length;
 
-function findingsText(review: Review): string {
-  if (review.findings.length === 0) return "No findings";
-  const open = openCount(review);
-  return plural(review.findings.length, "finding") + (open ? `, ${open} open` : "");
+/** The findings of one review, or of all rounds of a stage. */
+function findingsText(...reviews: Review[]): string {
+  const total = reviews.reduce((sum, review) => sum + review.findings.length, 0);
+  if (total === 0) return "No findings";
+  const open = reviews.reduce((sum, review) => sum + openCount(review), 0);
+  return plural(total, "finding") + (open ? `, ${open} open` : "");
+}
+
+/**
+ * The state of a review without a `completed` event, or "". `atry` writes its files with an empty
+ * finding list when the review starts, so "No findings" would be wrong.
+ */
+function unfinished(run: RunDetail, review: Review): string {
+  const stage = review.kind === "self" ? "self-review" : "cross-review";
+  const timing = run.timing.stages.find((item) => item.stage === stage);
+  if (!timing?.spans.some((span) => span.end === null)) return "";
+  const last = run.reviews.filter((item) => item.kind === review.kind).at(-1);
+  if (last?.round !== review.round) return "";
+  return isActive(run) && !isIdle(run) ? "In progress" : "Not finished";
+}
+
+function reviewText(run: RunDetail, ...reviews: Review[]): string {
+  const state = reviews.map((review) => unfinished(run, review)).find(Boolean);
+  const found = findingsText(...reviews);
+  if (!state) return found;
+  return found === "No findings" ? state : `${state}, ${found}`;
+}
+
+function testsFailed(result: ReviewTests | undefined): boolean {
+  return typeof result === "object" && result.exit !== 0;
 }
 
 /** What a leg of the relay gave, and the section that shows it. */
-function legSummary(run: RunDetail, stage: Stage): { text: string; id?: string } {
+function legSummary(
+  run: RunDetail,
+  stage: Stage,
+): { text: string; id?: string; failedTests?: boolean } {
   if (stage === "plan") {
     return { text: run.approved ? "Approved" : "Not approved", id: OVERVIEW };
   }
@@ -72,23 +117,50 @@ function legSummary(run: RunDetail, stage: Stage): { text: string; id?: string }
     return { text: `${done} of ${plural(length, "task")} done`, id: "tasks" };
   }
   const kind = stage === "self-review" ? "self" : "cross";
-  const last = run.reviews.filter((review) => review.kind === kind).at(-1);
-  return last ? { text: findingsText(last), id: reviewId(last) } : { text: "No review" };
+  const rounds = run.reviews.filter((review) => review.kind === kind);
+  const last = rounds.at(-1);
+  if (!last) return { text: "No review" };
+  // A round without a result, such as a running one, keeps the result before it.
+  const result = rounds.map((review) => run.outcome?.tests?.[reviewRef(review)]).filter(Boolean).at(-1);
+  const shown = rounds.find((review) => openCount(review) > 0) ?? last;
+  return { text: reviewText(run, ...rounds), id: reviewId(shown), failedTests: testsFailed(result) };
 }
 
-function RelayTrack({ run }: { run: RunDetail }) {
+function StageTime({ timing, live }: { timing?: StageTiming; live: boolean }) {
+  const open = timing?.spans.find((span) => span.end === null);
+  const running = live && open !== undefined;
+  const now = useNow(running);
+  if (running) {
+    const elapsed = Math.max(0, now - Date.parse(open.start));
+    const total = (timing?.total ?? 0) + elapsed;
+    return (
+      <span className="block text-muted-foreground tabular-nums">
+        {formatDuration(total)} (running)
+      </span>
+    );
+  }
+  return (
+    <span className="block text-muted-foreground tabular-nums">
+      {formatDuration(timing?.total ?? null)}
+    </span>
+  );
+}
+
+function RelayTrack({ run, live }: { run: RunDetail; live: boolean }) {
   const states = legs(run);
   return (
     <ol aria-label="Stages" className="grid grid-cols-2 gap-x-1.5 gap-y-5 sm:grid-cols-4">
       {STAGES.map((stage, index) => {
-        const { text, id } = legSummary(run, stage);
+        const { text, id, failedTests } = legSummary(run, stage);
         const state = states[index]!;
-        const time = run.timing.stages.find((item) => item.stage === stage)?.total ?? null;
+        const stageTiming = run.timing.stages.find((item) => item.stage === stage);
         const body = (
           <>
-            <span
-              aria-hidden="true"
-              className={cn("mx-1 mb-2.5 block h-3 -skew-x-12", LEG_COLOR[state])}
+            <Leg
+              state={state}
+              rounds={roundsOf(run, stage)}
+              size="large"
+              className="mx-1 mr-3 mb-2.5 h-3"
             />
             <span
               className={cn(
@@ -97,10 +169,14 @@ function RelayTrack({ run }: { run: RunDetail }) {
               )}
             >
               {sentence(stage)}
+              <Rounds count={roundsOf(run, stage)} />
               {state === "current" && <span className="sr-only"> (current stage)</span>}
             </span>
             <span className="block text-muted-foreground">{text}</span>
-            <span className="block text-muted-foreground tabular-nums">{formatDuration(time)}</span>
+            {failedTests && (
+              <span className="block font-medium text-destructive">Tests failed</span>
+            )}
+            <StageTime timing={stageTiming} live={live} />
           </>
         );
         return (
@@ -303,7 +379,33 @@ function Findings({ findings }: { findings: Finding[] }) {
   );
 }
 
-function ReviewSection({ review, reveal }: { review: Review; reveal?: Reveal }) {
+function ReviewTestResult({ result }: { result?: ReviewTests }) {
+  if (result === undefined) return null;
+  if (result === "not-configured") {
+    return <span className="text-muted-foreground">No test command</span>;
+  }
+  const duration = formatDuration(result.ms);
+  if (result.exit === 0) {
+    return <span className="text-muted-foreground tabular-nums">Tests passed · {duration}</span>;
+  }
+  return (
+    <span className="font-medium text-destructive tabular-nums">
+      Tests failed (exit {result.exit}) · {duration}
+    </span>
+  );
+}
+
+function ReviewSection({
+  review,
+  summary,
+  tests,
+  reveal,
+}: {
+  review: Review;
+  summary: string;
+  tests?: ReviewTests;
+  reveal?: Reveal;
+}) {
   const id = reviewId(review);
   // The findings above already say most of what the notes say.
   const [notes, setNotes] = useState(review.findings.length === 0);
@@ -315,7 +417,8 @@ function ReviewSection({ review, reveal }: { review: Review; reveal?: Reveal }) 
     <section id={id} className="grid gap-5 border-t pt-6">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h3 className="text-lg font-semibold">{reviewName(review)}</h3>
-        <span className="text-muted-foreground">{findingsText(review)}</span>
+        <span className="text-muted-foreground">{summary}</span>
+        <ReviewTestResult result={tests} />
         <span className="text-muted-foreground sm:ml-auto">{tool || "Unknown tool"}</span>
       </div>
       {review.findings.length > 0 && <Findings findings={review.findings} />}
@@ -517,6 +620,35 @@ function Outline({ run, onSelect }: { run: RunDetail; onSelect: (id: string) => 
   );
 }
 
+function RunNotes({ notes }: { notes: RunNote[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <ul className="grid gap-1 text-muted-foreground">
+      {notes.map((note, index) => (
+        <li key={index} className="wrap-anywhere">
+          <span className="font-medium text-foreground">
+            {note.action === "waived" ? "Review waived: " : "Closed with a note: "}
+          </span>
+          {note.reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Draw the page again when an open run becomes idle, so that every part changes at the same time. */
+function useIdleDeadline(run: RunDetail | undefined): void {
+  const [, redraw] = useState(0);
+  const last = run && isActive(run) ? run.timing.last : null;
+  useEffect(() => {
+    if (!last) return;
+    const wait = Date.parse(last) + IDLE_MS + 1 - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => redraw((value) => value + 1), wait);
+    return () => clearTimeout(timer);
+  }, [last]);
+}
+
 export function RunPage(props: PageProps & { name: string }) {
   const path = `/api/projects/${props.projectId}/runs/${props.name}`;
   const { data, error } = useData<RunResponse>(path, props.version);
@@ -524,9 +656,14 @@ export function RunPage(props: PageProps & { name: string }) {
   const show = useCallback((id: string) => setReveal({ id }), []);
   useAnchor(data !== undefined, show);
   useTitle(data?.run.title, props.projectName);
+  useIdleDeadline(data?.run);
   if (!data) return <Status error={error} />;
   const { run } = data;
   const { planTasks, reviews, knowledge } = run;
+  const tests = run.outcome?.tests ?? {};
+  const notes = run.outcome?.notes ?? [];
+  const idle = isIdle(run);
+  const live = isActive(run) && !idle;
   return (
     <article>
       <header className="grid gap-3">
@@ -539,11 +676,17 @@ export function RunPage(props: PageProps & { name: string }) {
           <Copyable value={run.name} label="Copy run name" />
         </div>
         <RunTimes timing={run.timing} />
+        {idle && run.timing.last && (
+          <p className="text-muted-foreground tabular-nums">
+            No activity since {formatDateTime(Date.parse(run.timing.last))}
+          </p>
+        )}
+        <RunNotes notes={notes} />
         {error && <Alert>{error}</Alert>}
         <Problems problems={run.problems} />
       </header>
       <div className="my-8">
-        <RelayTrack run={run} />
+        <RelayTrack run={run} live={live} />
       </div>
       <Timeline run={run} onSelect={show} />
       <div className="grid gap-10 border-t pt-8 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14">
@@ -581,7 +724,7 @@ export function RunPage(props: PageProps & { name: string }) {
                     key={task.id}
                     task={task}
                     timing={run.timing.tasks.find((item) => item.id === task.id)}
-                    active={isActive(run)}
+                    active={live}
                     only={planTasks.length === 1}
                     reveal={reveal}
                   />
@@ -593,7 +736,13 @@ export function RunPage(props: PageProps & { name: string }) {
             <h2 className="-mb-5 text-xl font-bold">Reviews</h2>
             {reviews.length === 0 && <p className="text-muted-foreground">No reviews yet.</p>}
             {reviews.map((review) => (
-              <ReviewSection key={reviewId(review)} review={review} reveal={reveal} />
+              <ReviewSection
+                key={reviewId(review)}
+                review={review}
+                summary={reviewText(run, review)}
+                tests={tests[reviewRef(review)]}
+                reveal={reveal}
+              />
             ))}
           </section>
           {knowledge.length > 0 && (

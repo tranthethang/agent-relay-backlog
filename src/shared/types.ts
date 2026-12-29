@@ -44,6 +44,8 @@ export interface RunSummary {
   lifecycle: string;
   stage: string;
   approved: boolean;
+  /** The number of review rounds, started or finished. */
+  rounds: { self: number; cross: number };
   tasks: TaskState[];
   problems: Problem[];
 }
@@ -129,6 +131,9 @@ export interface RunTiming {
 /** A task that takes longer is marked. */
 export const LONG_TASK_MS = 60 * 60 * 1000;
 
+/** An active run with no event for longer than this is idle. */
+export const IDLE_MS = 24 * 60 * 60 * 1000;
+
 /** Times in milliseconds. Each value is null without a time. */
 export interface Distribution {
   count: number;
@@ -195,8 +200,24 @@ export interface KnowledgeItem {
   markdown: string;
 }
 
+export type ReviewTests = { exit: number; ms: number; tree: string } | "not-configured";
+
+export interface RunNote {
+  action: "waived" | "closed";
+  reason: string;
+  ts: string;
+}
+
+export interface RunOutcome {
+  /** Last recorded test result for each review ref (e.g. "30-self-review/01.json"). */
+  tests: Record<string, ReviewTests>;
+  /** Waived or closed reasons from stage "run" events. */
+  notes: RunNote[];
+}
+
 export interface RunDetail extends RunSummary {
   timing: RunTiming;
+  outcome: RunOutcome;
   overview: string;
   planTasks: RunTask[];
   reviews: Review[];

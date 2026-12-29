@@ -87,7 +87,7 @@ async function serveStatic(webRoot: string, pathname: string, res: ServerRespons
 export function createAppServer(options: ServerOptions): Server {
   const registry = new Registry(options.registryPath ?? defaultRegistryPath());
   const hub = new WatchHub();
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const handle = async (): Promise<void> => {
       if (!isLocalRequest(req)) {
         sendJson(res, 403, { error: "Forbidden" });
@@ -118,6 +118,8 @@ export function createAppServer(options: ServerOptions): Server {
       else sendJson(res, 500, { error: "Internal error" });
     });
   });
+  server.on("close", () => hub.close());
+  return server;
 }
 
 function listenOnce(server: Server, port: number): Promise<void> {

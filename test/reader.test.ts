@@ -117,6 +117,7 @@ describe("ProjectReader", () => {
       first: null,
       last: null,
     });
+    expect(detail?.outcome).toEqual({ tests: {}, notes: [] });
     expect(detail?.problems).toEqual([]);
   });
 
@@ -133,6 +134,97 @@ describe("ProjectReader", () => {
   it("does not use a task id as a path", async () => {
     await writeFile(join(data, RUN, "10-plan", "index.json"), '{"tasks":[{"id":"../../x"}]}');
     expect((await reader().run(RUN))?.planTasks).toEqual([]);
+    expect((await reader().runs()).runs[0]?.tasks).toEqual([]);
+  });
+
+  it("counts planned tasks in the run list and merges run.json statuses", async () => {
+    await writeFile(
+      join(data, RUN, "10-plan", "index.json"),
+      JSON.stringify({
+        tasks: ["T1", "T2", "T3", "T4", "T5", "T6", "bad-id"].map((id) => ({ id, title: id })),
+      }),
+    );
+    await writeFile(
+      join(data, RUN, "run.json"),
+      JSON.stringify({
+        state: {
+          tasks: [
+            { id: "T1", status: "done" },
+            { id: "T2", status: "done" },
+            { id: "T3", status: "in-progress" },
+          ],
+        },
+      }),
+    );
+    const list = await reader().runs();
+    expect(list.runs[0]?.tasks).toEqual([
+      { id: "T1", status: "done" },
+      { id: "T2", status: "done" },
+      { id: "T3", status: "in-progress" },
+      { id: "T4", status: "" },
+      { id: "T5", status: "" },
+      { id: "T6", status: "" },
+    ]);
+    expect(list.runs[0]?.problems).toEqual([]);
+  });
+
+  it("returns all planned tasks with empty status when none have started", async () => {
+    await writeFile(
+      join(data, RUN, "10-plan", "index.json"),
+      JSON.stringify({ tasks: [{ id: "T2" }, { id: "T1" }] }),
+    );
+    await writeFile(join(data, RUN, "run.json"), JSON.stringify({ state: { tasks: [] } }));
+    const list = await reader().runs();
+    expect(list.runs[0]?.tasks).toEqual([
+      { id: "T1", status: "" },
+      { id: "T2", status: "" },
+    ]);
+  });
+
+  it("includes tasks named only in run.json in task-number order", async () => {
+    await writeFile(
+      join(data, RUN, "10-plan", "index.json"),
+      JSON.stringify({ tasks: [{ id: "T1" }, { id: "T3" }] }),
+    );
+    await writeFile(
+      join(data, RUN, "run.json"),
+      JSON.stringify({ state: { tasks: [{ id: "T2", status: "done" }] } }),
+    );
+    expect((await reader().runs()).runs[0]?.tasks).toEqual([
+      { id: "T1", status: "" },
+      { id: "T2", status: "done" },
+      { id: "T3", status: "" },
+    ]);
+  });
+
+  it("keeps run.json tasks without a problem when 10-plan/index.json is missing", async () => {
+    await writeFile(
+      join(data, RUN, "run.json"),
+      JSON.stringify({ state: { tasks: [{ id: "T1", status: "done" }] } }),
+    );
+    const list = await reader().runs();
+    expect(list.runs[0]?.tasks).toEqual([{ id: "T1", status: "done" }]);
+    expect(list.runs[0]?.problems).toEqual([]);
+  });
+
+  it("reports a malformed index once in list, run detail, and stats", async () => {
+    await writeFile(join(data, RUN, "10-plan", "index.json"), "{");
+    await writeFile(
+      join(data, RUN, "run.json"),
+      JSON.stringify({ state: { tasks: [{ id: "T1", status: "done" }] } }),
+    );
+    const list = await reader().runs();
+    expect(list.runs[0]?.tasks).toEqual([{ id: "T1", status: "done" }]);
+    expect(list.runs[0]?.problems).toMatchObject([{ file: `${RUN}/10-plan/index.json` }]);
+    expect(list.runs[0]?.problems).toHaveLength(1);
+
+    const detail = await reader().run(RUN);
+    expect(detail?.problems).toMatchObject([{ file: `${RUN}/10-plan/index.json` }]);
+    expect(detail?.problems).toHaveLength(1);
+
+    const stats = await readStats(reader());
+    expect(stats.problems).toMatchObject([{ file: `${RUN}/10-plan/index.json` }]);
+    expect(stats.problems).toHaveLength(1);
   });
 });
 

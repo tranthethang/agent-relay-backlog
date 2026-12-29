@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectStatus } from "../src/shared/types.ts";
@@ -133,5 +133,116 @@ describe("project management", () => {
     await openMenu();
     expect(await screen.findByRole("menuitem", { name: "Edit project" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Remove from list" })).toBeTruthy();
+  });
+
+  it("shows Page not found for an unknown path and keeps the project menu", async () => {
+    history.replaceState(null, "", "/zzz");
+    render(<App />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Page not found.");
+    expect(screen.getByRole("button", { name: /^Project: / })).toBeTruthy();
+  });
+
+  it("shows missing directory without reload when the event stream closes for good", async () => {
+    const sources: FakeEventSource[] = [];
+    class FakeEventSource extends EventTarget {
+      readyState = 1;
+      closed = false;
+      constructor() {
+        super();
+        sources.push(this);
+      }
+      close() {
+        this.closed = true;
+        this.readyState = 2;
+      }
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    history.replaceState(null, "", "/p/alpha");
+    render(<App />);
+    await heading("alpha");
+    expect(sources).toHaveLength(1);
+
+    projects = [status("alpha", { exists: false }), status("beta")];
+    sources[0]!.readyState = 2;
+    await act(async () => void sources[0]!.dispatchEvent(new Event("error")));
+    expect((await screen.findByRole("alert")).textContent).toContain("The directory does not exist");
+    expect(sources[0]!.closed).toBe(true);
+  });
+
+  it("reopens one stream after 5 seconds when the directory still exists, and cleans up on hide/unmount", async () => {
+    vi.useFakeTimers();
+    try {
+      const sources: FakeEventSource[] = [];
+      class FakeEventSource extends EventTarget {
+        readyState = 1;
+        closed = false;
+        constructor() {
+          super();
+          sources.push(this);
+        }
+        close() {
+          this.closed = true;
+          this.readyState = 2;
+        }
+      }
+      let runsLoads = 0;
+      let projectsLoads = 0;
+      vi.stubGlobal("EventSource", FakeEventSource);
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        if (url === "/api/projects") projectsLoads++;
+        if (url.endsWith("/runs")) runsLoads++;
+        return fakeFetch(url, init);
+      });
+
+      history.replaceState(null, "", "/p/alpha");
+      const view = render(<App />);
+      await act(async () => void (await Promise.resolve()));
+      await act(async () => void (await Promise.resolve()));
+      expect(sources).toHaveLength(1);
+      expect(projectsLoads).toBe(1);
+      expect(runsLoads).toBe(1);
+
+      // readyState 0 is a normal browser reconnect: do not reload projects.
+      sources[0]!.readyState = 0;
+      await act(async () => void sources[0]!.dispatchEvent(new Event("error")));
+      expect(projectsLoads).toBe(1);
+
+      // readyState 2 closes for good: reload projects, then reopen after 5s.
+      sources[0]!.readyState = 2;
+      await act(async () => void sources[0]!.dispatchEvent(new Event("error")));
+      expect(projectsLoads).toBe(2);
+      expect(sources).toHaveLength(1);
+
+      await act(async () => void vi.advanceTimersByTime(4999));
+      expect(sources).toHaveLength(1);
+      await act(async () => void vi.advanceTimersByTime(1));
+      expect(sources).toHaveLength(2);
+
+      // Opening after a lost stream reloads data.
+      await act(async () => void sources[1]!.dispatchEvent(new Event("open")));
+      expect(runsLoads).toBe(2);
+
+      // Hiding the tab clears any pending timer and closes the stream.
+      sources[1]!.readyState = 2;
+      await act(async () => void sources[1]!.dispatchEvent(new Event("error")));
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      await act(async () => void vi.advanceTimersByTime(10_000));
+      expect(sources).toHaveLength(2);
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      expect(sources).toHaveLength(3);
+
+      // Unmounting clears timer and closes stream.
+      sources[2]!.readyState = 2;
+      await act(async () => void sources[2]!.dispatchEvent(new Event("error")));
+      view.unmount();
+      await act(async () => void vi.advanceTimersByTime(10_000));
+      expect(sources).toHaveLength(3);
+      expect(sources.every((s) => s.closed)).toBe(true);
+    } finally {
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      vi.useRealTimers();
+    }
   });
 });

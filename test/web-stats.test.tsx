@@ -53,6 +53,7 @@ async function fakeFetch(url: string): Promise<Response> {
     lifecycle: "closed",
     stage: "plan",
     approved: true,
+    rounds: { self: 0, cross: 0 },
     tasks: [],
     problems: [],
     overview: "Overview text",
@@ -104,7 +105,8 @@ describe("stats page", () => {
     expect(headers).toEqual(["Time of", "Count", "Median", "p90", "Mean", "Longest"]);
     expect(cells("Task")).toEqual(["4", "2m 30s", "10m 0s", "4m 0s", "11m 0s"]);
     expect(main()).toContain("1 run of 3 has no events");
-    expect(main()).toContain("High2 findings1 open");
+    expect(main()).toContain("Each review round counts by itself");
+    expect(main()).toContain("High2 findings1 open when recorded");
   });
 
   it("shows No data for null values", async () => {

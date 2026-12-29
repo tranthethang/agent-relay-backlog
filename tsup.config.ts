@@ -5,6 +5,7 @@ export default defineConfig({
   format: ["esm"],
   target: "node22",
   outDir: "dist",
+  metafile: true,
   // dist/web belongs to the web build. Do not remove it.
   clean: ["!web", "!web/**"],
 });

@@ -5,6 +5,7 @@
 {"schema":1,"ts":"2026-01-02T00:05:00.000Z","stage":"implement","action":"task-done","task":"T1"}
 {"schema":1,"ts":"2026-01-02T00:06:00.000Z","stage":"implement","action":"completed"}
 {"schema":1,"ts":"2026-01-02T00:06:00.000Z","stage":"self-review","action":"started"}
-{"schema":1,"ts":"2026-01-02T00:08:00.000Z","stage":"self-review","action":"completed"}
+{"schema":1,"ts":"2026-01-02T00:08:00.000Z","stage":"self-review","action":"completed","ref":"30-self-review/01.json","tests":{"exit":0,"ms":4000,"tree":"clean"}}
 {"schema":1,"ts":"2026-01-02T00:08:00.000Z","stage":"cross-review","action":"started"}
 {"schema":1,"ts":"2026-01-02T00:10:00.000Z","stage":"cross-review","action":"completed"}
+{"schema":1,"ts":"2026-01-02T00:10:00.000Z","stage":"run","action":"closed","reason":"merged after review"}

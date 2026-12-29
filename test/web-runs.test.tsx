@@ -2,7 +2,16 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { KnowledgeItem, RunDetail, RunSummary, RunTask, RunTiming, TaskTiming } from "../src/shared/types.ts";
+import { IDLE_MS } from "../src/shared/types.ts";
+import type {
+  KnowledgeItem,
+  RunDetail,
+  RunOutcome,
+  RunSummary,
+  RunTask,
+  RunTiming,
+  TaskTiming,
+} from "../src/shared/types.ts";
 import "./web-dom.ts";
 import { App } from "../src/web/App.tsx";
 
@@ -15,6 +24,7 @@ const summary = (slug: string, extra: Partial<RunSummary> = {}): RunSummary => (
   lifecycle: "closed",
   stage: "plan",
   approved: true,
+  rounds: { self: 0, cross: 0 },
   tasks: [{ id: "T1", status: "done" }],
   problems: [],
   ...extra,
@@ -44,6 +54,7 @@ let overview: string;
 let planTasks: RunTask[];
 let knowledge: KnowledgeItem[];
 let timing: RunTiming;
+let outcome: RunOutcome;
 let lifecycle: string;
 let source: FakeEventSource;
 let streams: number;
@@ -72,6 +83,7 @@ async function fakeFetch(url: string): Promise<Response> {
       ...summary("alpha", { lifecycle }),
       problems: [{ file: "x/run.json", reason: "Invalid JSON" }],
       timing,
+      outcome,
       overview,
       planTasks,
       knowledge,
@@ -117,6 +129,7 @@ beforeEach(() => {
   planTasks = [task("T1", { report: "" })];
   knowledge = [];
   timing = { stages: [], tasks: [], stageTime: null, first: null, last: null };
+  outcome = { tests: {}, notes: [] };
   lifecycle = "closed";
   streams = 0;
   searches = [];
@@ -725,5 +738,210 @@ describe("run times", () => {
     await screen.findByText("Overview text");
     expect(taskRow("T1").textContent).toContain("No data");
     expect(taskRow("T1").textContent).not.toContain("running");
+  });
+
+  it("treats an active run silent for 25h as idle with no timer, and resumes on a live update", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    try {
+      const now = Date.parse("2026-12-29T12:00:00.000Z");
+      vi.setSystemTime(now);
+      const ago = (hours: number) => new Date(now - hours * 3600_000).toISOString();
+
+      lifecycle = "implementing";
+      planTasks = [task("T1", { status: "in-progress" })];
+      timing = {
+        stages: [{ stage: "implement", spans: [{ start: ago(26), end: null }], total: null }],
+        tasks: [{ id: "T1", spans: [{ start: ago(25.5), end: null }], total: null, extra: null }],
+        stageTime: null,
+        first: ago(26),
+        last: ago(25),
+      };
+      openRun();
+      const view = render(<App />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+
+      expect(document.querySelector("article header")!.textContent).toContain("No activity since");
+      expect(taskRow("T1").textContent).toContain("No data");
+      expect(taskRow("T1").textContent).not.toContain("running");
+      expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+        "fill-stopped",
+      );
+      expect(intervals).not.toHaveBeenCalled();
+
+      // A new event arrives: last is now 10 seconds ago -> resumes counting up.
+      const tenSecAgo = new Date(now - 10_000).toISOString();
+      timing = {
+        ...timing,
+        tasks: [{ id: "T1", spans: [{ start: tenSecAgo, end: null }], total: null, extra: null }],
+        last: tenSecAgo,
+      };
+      await act(async () => void source.dispatchEvent(new Event("changed")));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(document.querySelector("article header")!.textContent).not.toContain("No activity since");
+      expect(taskRow("T1").textContent).toContain("10s (running)");
+      expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+        "fill-baton",
+      );
+      expect(intervals).toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      intervals.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("turns the whole page idle when the limit passes while it is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const now = Date.parse("2026-12-29T12:00:00.000Z");
+      vi.setSystemTime(now);
+      const start = new Date(now - IDLE_MS + 5000).toISOString();
+      lifecycle = "implementing";
+      planTasks = [task("T1", { status: "in-progress" })];
+      timing = {
+        stages: [{ stage: "implement", spans: [{ start, end: null }], total: null }],
+        tasks: [{ id: "T1", spans: [{ start, end: null }], total: null, extra: null }],
+        stageTime: null,
+        first: start,
+        last: start,
+      };
+      openRun();
+      const view = render(<App />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(taskRow("T1").textContent).toContain("(running)");
+
+      await act(() => vi.advanceTimersByTimeAsync(8000));
+      expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+        "fill-stopped",
+      );
+      expect(document.querySelector("article header")!.textContent).toContain("No activity since");
+      expect(view.container.textContent).not.toContain("(running)");
+      expect(vi.getTimerCount()).toBe(0);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an active run with a 23h-old last event live, and never marks closed/abandoned idle", async () => {
+    const now = Date.now();
+    const ago = (hours: number) => new Date(now - hours * 3600_000).toISOString();
+
+    lifecycle = "implementing";
+    planTasks = [task("T1", { status: "in-progress" })];
+    timing = {
+      stages: [{ stage: "implement", spans: [{ start: ago(23.5), end: null }], total: null }],
+      tasks: [{ id: "T1", spans: [{ start: ago(23.2), end: null }], total: null, extra: null }],
+      stageTime: null,
+      first: ago(23.5),
+      last: ago(23),
+    };
+    openRun();
+    const view = render(<App />);
+    await screen.findByText("Overview text");
+    expect(document.querySelector("article header")!.textContent).not.toContain("No activity since");
+    expect(taskRow("T1").textContent).toContain("(running)");
+    expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+      "fill-baton",
+    );
+    view.unmount();
+
+    for (const finished of ["closed", "abandoned"]) {
+      lifecycle = finished;
+      timing = { ...timing, last: ago(48) };
+      const v = render(<App />);
+      await screen.findByText("Overview text");
+      expect(document.querySelector("article header")!.textContent).not.toContain(
+        "No activity since",
+      );
+      v.unmount();
+    }
+  });
+
+  it("counts up a running stage cell in the relay track", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const now = Date.parse("2026-12-29T12:00:00.000Z");
+      vi.setSystemTime(now);
+      const minAgo = (m: number) => new Date(now - m * 60_000).toISOString();
+      lifecycle = "self-review";
+      timing = {
+        stages: [
+          {
+            stage: "self-review",
+            spans: [
+              { start: minAgo(10), end: minAgo(5) },
+              { start: minAgo(2), end: null },
+            ],
+            total: 5 * 60_000,
+          },
+        ],
+        tasks: [],
+        stageTime: 5 * 60_000,
+        first: minAgo(10),
+        last: minAgo(2),
+      };
+      openRun();
+      const view = render(<App />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(screen.getByRole("list", { name: "Stages" }).textContent).toContain("7m 0s (running)");
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("run outcome", () => {
+  it("shows passed, failed, and not-configured test results, and marks failed tests in relay", async () => {
+    outcome = {
+      tests: { "30-self-review/01.json": { exit: 0, ms: 65_000, tree: "clean" } },
+      notes: [],
+    };
+    openRun();
+    const view = render(<App />);
+    await screen.findByText("Overview text");
+    const section = document.getElementById("30-self-review/01.md")!;
+    expect(section.textContent).toContain("Tests passed · 1m 5s");
+    expect(screen.getByRole("list", { name: "Stages" }).textContent).not.toContain("Tests failed");
+    view.unmount();
+
+    outcome = {
+      tests: { "30-self-review/01.json": { exit: 1, ms: 4000, tree: "dirty" } },
+      notes: [],
+    };
+    const view2 = render(<App />);
+    await screen.findByText("Overview text");
+    const section2 = document.getElementById("30-self-review/01.md")!;
+    expect(section2.textContent).toContain("Tests failed (exit 1) · 4s");
+    expect(screen.getByRole("list", { name: "Stages" }).textContent).toContain("Tests failed");
+    view2.unmount();
+
+    outcome = {
+      tests: { "30-self-review/01.json": "not-configured" },
+      notes: [],
+    };
+    const view3 = render(<App />);
+    await screen.findByText("Overview text");
+    expect(document.getElementById("30-self-review/01.md")!.textContent).toContain("No test command");
+    view3.unmount();
+  });
+
+  it("shows waived and closed reasons as plain text in the header", async () => {
+    outcome = {
+      tests: {},
+      notes: [
+        { action: "waived", reason: "solo run", ts: "2026-01-01T00:01:00.000Z" },
+        { action: "closed", reason: "<script>alert(1)</script>", ts: "2026-01-01T00:02:00.000Z" },
+      ],
+    };
+    openRun();
+    render(<App />);
+    await screen.findByText("Overview text");
+    const header = document.querySelector("article header")!;
+    expect(header.textContent).toContain("Review waived: solo run");
+    expect(header.textContent).toContain("Closed with a note: <script>alert(1)</script>");
+    expect(header.querySelector("script")).toBeNull();
   });
 });
