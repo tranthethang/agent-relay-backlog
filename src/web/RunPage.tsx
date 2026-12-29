@@ -34,7 +34,16 @@ import {
 } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
-import { isActive, isIdle, LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
+import {
+  isActive,
+  isIdle,
+  Leg,
+  legs,
+  Rounds,
+  roundsOf,
+  STAGES,
+  type Stage,
+} from "./relay.tsx";
 import { formatDate, formatDuration, plural, sentence, withoutTitle } from "./text.ts";
 import { TaskGraph, taskIcon } from "./TaskGraph.tsx";
 import { Timeline } from "./Timeline.tsx";
@@ -61,10 +70,32 @@ interface Reveal {
 const openCount = (review: Review) =>
   review.findings.filter((finding) => finding.status === "open").length;
 
-function findingsText(review: Review): string {
-  if (review.findings.length === 0) return "No findings";
-  const open = openCount(review);
-  return plural(review.findings.length, "finding") + (open ? `, ${open} open` : "");
+/** The findings of one review, or of all rounds of a stage. */
+function findingsText(...reviews: Review[]): string {
+  const total = reviews.reduce((sum, review) => sum + review.findings.length, 0);
+  if (total === 0) return "No findings";
+  const open = reviews.reduce((sum, review) => sum + openCount(review), 0);
+  return plural(total, "finding") + (open ? `, ${open} open` : "");
+}
+
+/**
+ * The state of a review without a `completed` event, or "". `atry` writes its files with an empty
+ * finding list when the review starts, so "No findings" would be wrong.
+ */
+function unfinished(run: RunDetail, review: Review): string {
+  const stage = review.kind === "self" ? "self-review" : "cross-review";
+  const timing = run.timing.stages.find((item) => item.stage === stage);
+  if (!timing?.spans.some((span) => span.end === null)) return "";
+  const last = run.reviews.filter((item) => item.kind === review.kind).at(-1);
+  if (last?.round !== review.round) return "";
+  return isActive(run) && !isIdle(run) ? "In progress" : "Not finished";
+}
+
+function reviewText(run: RunDetail, ...reviews: Review[]): string {
+  const state = reviews.map((review) => unfinished(run, review)).find(Boolean);
+  const found = findingsText(...reviews);
+  if (!state) return found;
+  return found === "No findings" ? state : `${state}, ${found}`;
 }
 
 function testsFailed(result: ReviewTests | undefined): boolean {
@@ -86,10 +117,13 @@ function legSummary(
     return { text: `${done} of ${plural(length, "task")} done`, id: "tasks" };
   }
   const kind = stage === "self-review" ? "self" : "cross";
-  const last = run.reviews.filter((review) => review.kind === kind).at(-1);
+  const rounds = run.reviews.filter((review) => review.kind === kind);
+  const last = rounds.at(-1);
   if (!last) return { text: "No review" };
-  const result = run.outcome?.tests?.[reviewRef(last)];
-  return { text: findingsText(last), id: reviewId(last), failedTests: testsFailed(result) };
+  // A round without a result, such as a running one, keeps the result before it.
+  const result = rounds.map((review) => run.outcome?.tests?.[reviewRef(review)]).filter(Boolean).at(-1);
+  const shown = rounds.find((review) => openCount(review) > 0) ?? last;
+  return { text: reviewText(run, ...rounds), id: reviewId(shown), failedTests: testsFailed(result) };
 }
 
 function StageTime({ timing, live }: { timing?: StageTiming; live: boolean }) {
@@ -122,9 +156,11 @@ function RelayTrack({ run, live }: { run: RunDetail; live: boolean }) {
         const stageTiming = run.timing.stages.find((item) => item.stage === stage);
         const body = (
           <>
-            <span
-              aria-hidden="true"
-              className={cn("mx-1 mb-2.5 block h-3 -skew-x-12", LEG_COLOR[state])}
+            <Leg
+              state={state}
+              rounds={roundsOf(run, stage)}
+              size="large"
+              className="mx-1 mr-3 mb-2.5 h-3"
             />
             <span
               className={cn(
@@ -133,6 +169,7 @@ function RelayTrack({ run, live }: { run: RunDetail; live: boolean }) {
               )}
             >
               {sentence(stage)}
+              <Rounds count={roundsOf(run, stage)} />
               {state === "current" && <span className="sr-only"> (current stage)</span>}
             </span>
             <span className="block text-muted-foreground">{text}</span>
@@ -360,10 +397,12 @@ function ReviewTestResult({ result }: { result?: ReviewTests }) {
 
 function ReviewSection({
   review,
+  summary,
   tests,
   reveal,
 }: {
   review: Review;
+  summary: string;
   tests?: ReviewTests;
   reveal?: Reveal;
 }) {
@@ -378,7 +417,7 @@ function ReviewSection({
     <section id={id} className="grid gap-5 border-t pt-6">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h3 className="text-lg font-semibold">{reviewName(review)}</h3>
-        <span className="text-muted-foreground">{findingsText(review)}</span>
+        <span className="text-muted-foreground">{summary}</span>
         <ReviewTestResult result={tests} />
         <span className="text-muted-foreground sm:ml-auto">{tool || "Unknown tool"}</span>
       </div>
@@ -700,6 +739,7 @@ export function RunPage(props: PageProps & { name: string }) {
               <ReviewSection
                 key={reviewId(review)}
                 review={review}
+                summary={reviewText(run, review)}
                 tests={tests[reviewRef(review)]}
                 reveal={reveal}
               />

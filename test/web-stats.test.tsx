@@ -53,6 +53,7 @@ async function fakeFetch(url: string): Promise<Response> {
     lifecycle: "closed",
     stage: "plan",
     approved: true,
+    rounds: { self: 0, cross: 0 },
     tasks: [],
     problems: [],
     overview: "Overview text",

@@ -22,7 +22,7 @@ import type {
   TaskState,
 } from "../shared/types.ts";
 import type { RunStats } from "./stats.ts";
-import { parseEvents, runOutcome, runTiming, type RunEvent } from "./timing.ts";
+import { inCompletionOrder, parseEvents, runOutcome, runTiming, type RunEvent } from "./timing.ts";
 
 export const MAX_FILE_SIZE = 2 * 1024 * 1024;
 export type RunContent = Omit<RunDetail, "timing" | "outcome">;
@@ -192,6 +192,10 @@ export class ProjectReader {
         lifecycle: text(state.lifecycle),
         stage: text(state.stage),
         approved: state.approved === true,
+        rounds: {
+          self: await this.rounds(name, "self"),
+          cross: await this.rounds(name, "cross"),
+        },
         tasks,
         problems,
       },
@@ -263,7 +267,8 @@ export class ProjectReader {
     const content = await this.runContent(name);
     if (!content) return undefined;
     const events = await this.events(name, content.problems);
-    return { ...content, timing: runTiming(events), outcome: runOutcome(events) };
+    const reviews = inCompletionOrder(content.reviews, events);
+    return { ...content, reviews, timing: runTiming(events), outcome: runOutcome(events) };
   }
 
   /** What the project stats need from a run. It reads no Markdown file. */
@@ -295,6 +300,12 @@ export class ProjectReader {
     const folder = `${name}/${kind === "self" ? "30-self-review" : "40-cross-review"}`;
     const files = (await this.list(folder, problems)).filter((file) => REVIEW_FILE.test(file));
     return { folder, files };
+  }
+
+  /** An unreadable folder counts as empty here. The run page reports it. */
+  private async rounds(name: string, kind: Review["kind"]): Promise<number> {
+    const { files } = await this.reviewFiles(name, kind, []);
+    return new Set(files.map(stem)).size;
   }
 
   private async reviews(name: string, kind: Review["kind"], problems: Problem[]) {

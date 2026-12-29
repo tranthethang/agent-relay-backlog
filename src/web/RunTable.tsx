@@ -8,7 +8,7 @@ import type { RunsResponse, RunSummary } from "../shared/types.ts";
 import { Alert, LifecycleTag, Problems, Status } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { FilterBar, FilterButtons, FilterInput, FilterSelect } from "./Filters.tsx";
-import { isActive, STAGES, Track, type Stage } from "./relay.tsx";
+import { isActive, Rounds, roundsOf, shownStage, STAGES, Track, type Stage } from "./relay.tsx";
 import { Link, useFilters } from "./router.tsx";
 import { formatDate, formatMonth, groupBy, plural, sentence } from "./text.ts";
 
@@ -25,7 +25,8 @@ const place = (list: readonly string[], value: string): number =>
 
 const COLUMNS = {
   title: (a, b) => a.title.localeCompare(b.title),
-  stage: (a, b) => place(STAGES, a.stage as Stage) - place(STAGES, b.stage as Stage),
+  stage: (a, b) =>
+    place(STAGES, shownStage(a) as Stage) - place(STAGES, shownStage(b) as Stage),
   tasks: (a, b) => a.tasks.length - b.tasks.length,
   status: (a, b) => place(LIFECYCLES, a.lifecycle) - place(LIFECYCLES, b.lifecycle),
   started: (a, b) => a.name.localeCompare(b.name),
@@ -123,7 +124,10 @@ function Row({ run, projectId }: { run: RunSummary; projectId: string }) {
         )}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground md:hidden">
           <Track run={run} />
-          <span>{sentence(run.stage) || "No stage"}</span>
+          <span>
+            {sentence(shownStage(run)) || "No stage"}
+            <Rounds count={roundsOf(run, shownStage(run))} />
+          </span>
           {run.tasks.length > 0 && (
             <span className="tabular-nums sm:hidden">
               <Progress run={run} /> tasks
@@ -140,7 +144,10 @@ function Row({ run, projectId }: { run: RunSummary; projectId: string }) {
       <td className="hidden py-2.5 pr-4 align-top whitespace-nowrap md:table-cell">
         <span className="flex h-5 items-center gap-3">
           <Track run={run} />
-          {sentence(run.stage) || <span className="text-muted-foreground">No stage</span>}
+          <span>
+            {sentence(shownStage(run)) || <span className="text-muted-foreground">No stage</span>}
+            <Rounds count={roundsOf(run, shownStage(run))} />
+          </span>
         </span>
       </td>
       <td className="hidden py-2.5 pr-4 align-top whitespace-nowrap tabular-nums sm:table-cell">
@@ -185,14 +192,14 @@ export function RunTable({ projectId, projectName, version }: PageProps) {
   const sorted = parseSort(sort);
   // Everything but the lifecycle, so that its buttons can show how many runs each one gives.
   const candidates = data.runs.filter(
-    (run) => (!stage || run.stage === stage) && matchesItem(run, filter("q")),
+    (run) => (!stage || shownStage(run) === stage) && matchesItem(run, filter("q")),
   );
   const runs = candidates.filter((run) => matches(run, lifecycle));
   const lifecycles = ["", ACTIVE, "closed", "abandoned"];
   // An address can name another lifecycle, such as "planned".
   if (!lifecycles.includes(lifecycle)) lifecycles.push(lifecycle);
-  const stages = [...new Set([...STAGES, ...data.runs.map((run) => run.stage), stage])].filter(
-    (value) => value && (value === stage || data.runs.some((run) => run.stage === value)),
+  const stages = [...new Set([...STAGES, ...data.runs.map(shownStage), stage])].filter(
+    (value) => value && (value === stage || data.runs.some((run) => shownStage(run) === value)),
   );
   if (sorted) {
     const compare = COLUMNS[sorted.column];

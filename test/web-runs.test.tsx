@@ -24,6 +24,7 @@ const summary = (slug: string, extra: Partial<RunSummary> = {}): RunSummary => (
   lifecycle: "closed",
   stage: "plan",
   approved: true,
+  rounds: { self: 0, cross: 0 },
   tasks: [{ id: "T1", status: "done" }],
   problems: [],
   ...extra,

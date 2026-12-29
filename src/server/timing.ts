@@ -3,6 +3,7 @@
  * `src/core/stats.ts` of agent-relay.
  */
 import type {
+  Review,
   ReviewTests,
   RunNote,
   RunOutcome,
@@ -153,6 +154,21 @@ export function runTiming(events: RunEvent[]): RunTiming {
     first: events.length ? iso(first) : null,
     last: events.length ? iso(last) : null,
   };
+}
+
+/**
+ * Reviews in the order they were finished. A review without a `completed` event goes last,
+ * in the order given.
+ */
+export function inCompletionOrder(reviews: Review[], events: RunEvent[]): Review[] {
+  const done = new Map<string, number>();
+  for (const { ts, action, ref } of events) {
+    if (action === "completed" && ref && !done.has(ref)) done.set(ref, ts);
+  }
+  const at = ({ kind, round }: Review) =>
+    done.get(`${kind === "self" ? "30-self-review" : "40-cross-review"}/${round}.json`) ??
+    Number.MAX_SAFE_INTEGER;
+  return [...reviews].sort((a, b) => at(a) - at(b));
 }
 
 export function runOutcome(events: RunEvent[]): RunOutcome {

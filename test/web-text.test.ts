@@ -36,10 +36,10 @@ describe("text", () => {
 
 describe("relay track", () => {
   it("shows how far a run got", () => {
-    expect(legs({ lifecycle: "implementing", stage: "implement" })).toEqual(["done", "current", "pending", "pending"]);
-    expect(legs({ lifecycle: "closed", stage: "self-review" })).toEqual(["done", "done", "done", "pending"]);
-    expect(legs({ lifecycle: "abandoned", stage: "plan" })).toEqual(["stopped", "pending", "pending", "pending"]);
-    expect(legs({ lifecycle: "", stage: "" })).toEqual(["pending", "pending", "pending", "pending"]);
+    expect(legs({ lifecycle: "implementing", stage: "implement", rounds: { self: 0, cross: 0 } })).toEqual(["done", "current", "pending", "pending"]);
+    expect(legs({ lifecycle: "closed", stage: "self-review", rounds: { self: 0, cross: 0 } })).toEqual(["done", "done", "done", "pending"]);
+    expect(legs({ lifecycle: "abandoned", stage: "plan", rounds: { self: 0, cross: 0 } })).toEqual(["stopped", "pending", "pending", "pending"]);
+    expect(legs({ lifecycle: "", stage: "", rounds: { self: 0, cross: 0 } })).toEqual(["pending", "pending", "pending", "pending"]);
   });
 });
 

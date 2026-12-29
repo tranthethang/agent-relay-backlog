@@ -44,6 +44,8 @@ export interface RunSummary {
   lifecycle: string;
   stage: string;
   approved: boolean;
+  /** The number of review rounds, started or finished. */
+  rounds: { self: number; cross: number };
   tasks: TaskState[];
   problems: Problem[];
 }
