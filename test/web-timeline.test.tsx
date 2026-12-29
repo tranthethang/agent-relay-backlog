@@ -105,4 +105,19 @@ describe("Timeline", () => {
     await user.click(link);
     expect(onSelect).toHaveBeenCalledWith("10-plan/T1.md");
   });
+
+  it("uses the task color when a timed task is not in the plan", () => {
+    const run = {
+      lifecycle: "closed",
+      planTasks: [],
+      timing: {
+        stages: [],
+        tasks: [{ id: "T1", spans: [span(0, 2)], total: 120_000, extra: [] }],
+      },
+    } as unknown as RunDetail;
+    const { container } = render(<Timeline run={run} onSelect={vi.fn()} />);
+    const rect = container.querySelector("rect")!;
+    expect(rect.getAttribute("class")).toBe("fill-bar-task");
+    expect(screen.getByRole("img", { name: /^T1, start .+, end .+, time 2m 0s$/ })).toBeTruthy();
+  });
 });

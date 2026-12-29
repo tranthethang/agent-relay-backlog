@@ -24,6 +24,7 @@ type Interval = [start: number, end: number];
 
 interface Row {
   key: string;
+  kind: "stage" | "task";
   label: string;
   name: string;
   /** The section of a task, for its link. */
@@ -67,17 +68,22 @@ function rows(run: RunDetail): Row[] {
   return [
     ...run.timing.stages.map((stage) => ({
       key: stage.stage,
+      kind: "stage" as const,
       label: sentence(stage.stage),
       name: sentence(stage.stage),
       spans: stage.spans,
     })),
-    ...run.timing.tasks.map((task) => ({
-      key: task.id,
-      label: task.id,
-      name: `${task.id}: ${titles.get(task.id) ?? ""}`,
-      href: titles.has(task.id) ? `10-plan/${task.id}.md` : undefined,
-      spans: task.spans,
-    })),
+    ...run.timing.tasks.map((task) => {
+      const title = titles.get(task.id);
+      return {
+        key: task.id,
+        kind: "task" as const,
+        label: task.id,
+        name: title ? `${task.id}: ${title}` : task.id,
+        href: titles.has(task.id) ? `10-plan/${task.id}.md` : undefined,
+        spans: task.spans,
+      };
+    }),
   ]
     .filter((row) => row.spans.length > 0)
     .sort((a, b) => Date.parse(a.spans[0]!.start) - Date.parse(b.spans[0]!.start));
@@ -158,7 +164,7 @@ export function Timeline({ run, onSelect }: { run: RunDetail; onSelect: (id: str
                           ? "fill-baton"
                           : open
                             ? "fill-stopped"
-                            : row.href
+                            : row.kind === "task"
                               ? "fill-bar-task"
                               : "fill-bar-stage",
                       )}
