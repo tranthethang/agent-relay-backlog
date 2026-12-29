@@ -112,6 +112,15 @@ describe("runOutcome", () => {
     });
   });
 
+  it("drops an older test result when the last event of the review has none", () => {
+    const ref = "30-self-review/01.json";
+    const { events } = parse(
+      [1, "self-review", "completed", { ref, tests: { exit: 1, ms: 3200, tree: "dirty" } }],
+      [2, "self-review", "completed", { ref }],
+    );
+    expect(runOutcome(events).tests).toEqual({});
+  });
+
   it("ignores malformed tests and reason without rejecting the event line", () => {
     const parsed = parse(
       [0, "self-review", "started"],

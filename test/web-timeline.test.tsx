@@ -82,6 +82,19 @@ describe("Timeline", () => {
     expect(ticks.map((line) => Number(line.getAttribute("x1")))).toContain(start);
   });
 
+  it("gives each time label of a short run its own text", () => {
+    for (const seconds of [40, 90, 300]) {
+      const end = new Date(Date.parse(at(0)) + seconds * 1000).toISOString();
+      const { container } = show({ plan: [{ start: at(0), end }] });
+      const times = [...container.querySelectorAll("[data-tick]")].map((tick) =>
+        tick.getAttribute("data-tick")!.split(" ").at(-1),
+      );
+      expect(times.length).toBeGreaterThanOrEqual(2);
+      expect(new Set(times).size).toBe(times.length);
+      cleanup();
+    }
+  });
+
   it("gives a short span 2 pixels", () => {
     const second: Span = { start: at(0), end: "2026-01-01T00:00:01.000Z" };
     const { container } = show({ plan: [second], implement: [span(1, 25)] });

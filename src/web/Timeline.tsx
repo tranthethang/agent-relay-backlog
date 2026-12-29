@@ -70,9 +70,10 @@ function localDay(ms: number): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
-function formatTick(ms: number, withDate: boolean): string {
+function formatTick(ms: number, withDate: boolean, withSeconds: boolean): string {
   const date = new Date(ms);
-  const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  const minutes = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  const time = withSeconds ? `${minutes}:${pad2(date.getSeconds())}` : minutes;
   return withDate ? `${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${time}` : time;
 }
 
@@ -141,7 +142,8 @@ function axis(intervals: Interval[], boxWidth: number | null) {
   ) => {
     const day = localDay(ms);
     const withDate = ticks.length === 0 || day !== lastDay;
-    const label = formatTick(ms, withDate);
+    // Steps below a minute need seconds, or several labels have the same text.
+    const label = formatTick(ms, withDate, step < 60_000);
     const w = estimateWidth(label);
 
     const candidates: ("start" | "middle" | "end")[] =

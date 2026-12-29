@@ -159,8 +159,9 @@ export function runOutcome(events: RunEvent[]): RunOutcome {
   const tests: Record<string, ReviewTests> = {};
   const notes: RunNote[] = [];
   for (const { ts, stage, action, ref, tests: result, reason } of events) {
-    if (action === "completed" && ref && result !== undefined) {
-      tests[ref] = result;
+    if (action === "completed" && ref) {
+      if (result === undefined) delete tests[ref];
+      else tests[ref] = result;
     }
     if (stage === "run" && (action === "waived" || action === "closed") && reason) {
       notes.push({ action, reason, ts: iso(ts) });
