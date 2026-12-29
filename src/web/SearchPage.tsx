@@ -22,6 +22,7 @@ const SCOPE_NAMES: Record<SearchScope, string> = {
   plan: "Plans",
   report: "Reports",
   review: "Reviews",
+  knowledge: "Knowledge",
   notes: "Brainstorm notes",
 };
 

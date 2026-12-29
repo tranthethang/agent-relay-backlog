@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "runId": "1767312000",
+  "extra": true,
+  "items": [
+    {
+      "id": "01",
+      "type": "decision",
+      "slug": "index-in-memory",
+      "title": "Keep the search index in memory",
+      "file": "decision_01_index-in-memory.md",
+      "scope": ["src/search.ts"],
+      "origin": "human-decided",
+      "evidence": ["10-plan/overview.md"]
+    },
+    {
+      "id": "02",
+      "type": "gotcha",
+      "slug": "accent-folding",
+      "title": "Fold accents on both sides",
+      "file": "gotcha_02_accent-folding.md",
+      "scope": [],
+      "origin": "review-confirmed",
+      "evidence": ["30-self-review/01.json"]
+    }
+  ]
+}

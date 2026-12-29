@@ -181,11 +181,26 @@ export interface StatsResponse {
   problems: Problem[];
 }
 
+/** An item of 90-distill/knowledge/index.json with its Markdown. */
+export interface KnowledgeItem {
+  id: string;
+  type: string;
+  slug: string;
+  title: string;
+  /** File name in 90-distill/knowledge, or "" when the index gives an invalid one. */
+  file: string;
+  scope: string[];
+  origin: string;
+  evidence: string[];
+  markdown: string;
+}
+
 export interface RunDetail extends RunSummary {
   timing: RunTiming;
   overview: string;
   planTasks: RunTask[];
   reviews: Review[];
+  knowledge: KnowledgeItem[];
 }
 
 export interface BrainstormSummary {
@@ -220,7 +235,7 @@ export interface BrainstormResponse {
 }
 
 /** The part of a run or brainstorm that a result is in. */
-export const SEARCH_SCOPES = ["title", "plan", "report", "review", "notes"] as const;
+export const SEARCH_SCOPES = ["title", "plan", "report", "review", "knowledge", "notes"] as const;
 export type SearchScope = (typeof SEARCH_SCOPES)[number];
 
 export const SEARCH_SORTS = ["best", "newest", "oldest"] as const;

@@ -10,6 +10,7 @@ import type {
   BrainstormsResponse,
   Claim,
   Finding,
+  KnowledgeItem,
   OpenQuestion,
   Problem,
   Review,
@@ -29,6 +30,8 @@ const RUN_NAME = /^(\d{8})-(\d{10,11})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const BRAINSTORM_NAME = /^(\d{8})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const TASK_ID = /^T\d+$/;
 const REVIEW_FILE = /^(\d+)\.(md|json)$/;
+/** One path segment that ends in .md. */
+const KNOWLEDGE_FILE = /^[^/\\]+\.md$/;
 
 type Json = Record<string, unknown>;
 
@@ -226,8 +229,9 @@ export class ProjectReader {
       ...(await this.reviews(name, "self", problems)),
       ...(await this.reviews(name, "cross", problems)),
     ];
+    const knowledge = await this.knowledge(name, problems);
     const timing = await this.timing(name, problems);
-    return { ...summary, timing, overview, planTasks, reviews };
+    return { ...summary, timing, overview, planTasks, reviews, knowledge };
   }
 
   /** What the project stats need from a run. It reads no Markdown file. */
@@ -284,6 +288,47 @@ export class ProjectReader {
       });
     }
     return reviews;
+  }
+
+  /** The distilled knowledge of a run, or [] without an index. */
+  private async knowledge(name: string, problems: Problem[]): Promise<KnowledgeItem[]> {
+    const folder = `${name}/90-distill/knowledge`;
+    const indexFile = `${folder}/index.json`;
+    const index = await this.readJson(indexFile, problems);
+    if (!index) return [];
+    if (!Array.isArray(index.items)) {
+      problems.push({ file: indexFile, reason: "No items list" });
+    }
+    const items: KnowledgeItem[] = [];
+    for (const item of objects(index.items)) {
+      let file = text(item.file);
+      let markdown = "";
+      if (!KNOWLEDGE_FILE.test(file) || file.includes("..")) {
+        problems.push({ file: indexFile, reason: `Invalid item file: ${JSON.stringify(item.file)}` });
+        file = "";
+      } else {
+        const path = `${folder}/${file}`;
+        const reported = problems.length;
+        const content = await this.read(path, problems);
+        // The index names the file, so a missing one is a problem too.
+        if (content === undefined && problems.length === reported) {
+          problems.push({ file: path, reason: "Missing file" });
+        }
+        markdown = content ?? "";
+      }
+      items.push({
+        id: text(item.id),
+        type: text(item.type),
+        slug: text(item.slug),
+        title: text(item.title),
+        file,
+        scope: strings(item.scope),
+        origin: text(item.origin),
+        evidence: strings(item.evidence),
+        markdown,
+      });
+    }
+    return items;
   }
 
   private async brainstormDetail(name: string): Promise<BrainstormDetail> {

@@ -73,6 +73,7 @@ async function fakeFetch(url: string): Promise<Response> {
       timing,
       overview,
       planTasks,
+      knowledge: [],
       reviews: [
         {
           kind: "self",

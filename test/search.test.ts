@@ -126,7 +126,7 @@ describe("search", () => {
     const found = await find("many");
     expect(found.results).toHaveLength(RESULT_LIMIT);
     expect(found.total).toBe(RESULT_LIMIT + 1);
-    expect(found.counts).toEqual({ title: 0, plan: 0, report: RESULT_LIMIT + 1, review: 0, notes: 0 });
+    expect(found.counts).toEqual({ title: 0, plan: 0, report: RESULT_LIMIT + 1, review: 0, knowledge: 0, notes: 0 });
     expect((await find("many", { limit: RESULT_LIMIT + 1 })).results).toHaveLength(RESULT_LIMIT + 1);
   });
 

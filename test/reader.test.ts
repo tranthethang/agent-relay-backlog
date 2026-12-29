@@ -126,3 +126,70 @@ describe("ProjectReader", () => {
     expect((await reader().run(RUN))?.planTasks).toEqual([]);
   });
 });
+
+describe("ProjectReader knowledge", () => {
+  const folder = () => join(data, RUN, "90-distill", "knowledge");
+  const writeIndex = async (value: unknown) => {
+    await mkdir(folder(), { recursive: true });
+    await writeFile(
+      join(folder(), "index.json"),
+      typeof value === "string" ? value : JSON.stringify(value),
+    );
+  };
+
+  it("reads items with their metadata and Markdown", async () => {
+    const meta = {
+      id: "01",
+      type: "other",
+      slug: "one",
+      title: "One",
+      file: "one.md",
+      scope: ["src/a.ts"],
+      origin: "new-origin",
+      evidence: ["10-plan/overview.md"],
+    };
+    await writeIndex({ items: [{ ...meta, unknown: 1 }] });
+    await writeFile(join(folder(), "one.md"), "# One\n\nBody");
+    const detail = await reader().run(RUN);
+    expect(detail?.knowledge).toEqual([{ ...meta, markdown: "# One\n\nBody" }]);
+    expect(detail?.problems).toEqual([]);
+  });
+
+  it("returns no items and no problem without 90-distill", async () => {
+    const detail = await reader().run(RUN);
+    expect(detail?.knowledge).toEqual([]);
+    expect(detail?.problems).toEqual([]);
+  });
+
+  it("reports a malformed index", async () => {
+    await writeIndex("{");
+    const detail = await reader().run(RUN);
+    expect(detail?.knowledge).toEqual([]);
+    expect(detail?.problems).toMatchObject([{ file: `${RUN}/90-distill/knowledge/index.json` }]);
+  });
+
+  it("reports a missing and an oversized Markdown file", async () => {
+    await writeIndex({ items: [{ file: "gone.md" }, { file: "big.md" }] });
+    await writeFile(join(folder(), "big.md"), "a".repeat(MAX_FILE_SIZE + 1));
+    const detail = await reader().run(RUN);
+    expect(detail?.knowledge.map((item) => item.markdown)).toEqual(["", ""]);
+    expect(detail?.problems).toEqual([
+      { file: `${RUN}/90-distill/knowledge/gone.md`, reason: "Missing file" },
+      { file: `${RUN}/90-distill/knowledge/big.md`, reason: "Larger than 2 MB" },
+    ]);
+  });
+
+  it("does not read an item file that is not a plain .md name", async () => {
+    const files = ["../../run.json", "../secret.md", "a/b.md", "a\\b.md", "..md", ".md", "a.txt", 1];
+    await writeIndex({ items: files.map((file) => ({ file })) });
+    await mkdir(join(folder(), "a"));
+    await writeFile(join(folder(), "a", "b.md"), "secret");
+    await writeFile(join(data, RUN, "90-distill", "secret.md"), "secret");
+    const detail = await reader().run(RUN);
+    expect(detail?.knowledge.map((item) => [item.file, item.markdown])).toEqual(
+      files.map(() => ["", ""]),
+    );
+    expect(detail?.problems).toHaveLength(files.length);
+    expect(JSON.stringify(detail)).not.toContain("secret\"");
+  });
+});
