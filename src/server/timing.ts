@@ -2,7 +2,15 @@
  * Derive the timing of one run from its events. Stage time follows `stageTimes` in
  * `src/core/stats.ts` of agent-relay.
  */
-import type { RunTiming, Span, StageTiming, TaskTiming } from "../shared/types.ts";
+import type {
+  ReviewTests,
+  RunNote,
+  RunOutcome,
+  RunTiming,
+  Span,
+  StageTiming,
+  TaskTiming,
+} from "../shared/types.ts";
 
 export interface RunEvent {
   /** Milliseconds since the epoch. */
@@ -11,6 +19,9 @@ export interface RunEvent {
   action: string;
   task: string;
   extra: string[];
+  ref?: string;
+  tests?: ReviewTests;
+  reason?: string;
 }
 
 export interface ParsedEvents {
@@ -23,6 +34,15 @@ export interface ParsedEvents {
 
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d/;
 
+function parseTests(value: unknown): ReviewTests | undefined {
+  if (value === "not-configured") return "not-configured";
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const { exit, ms, tree } = value as Record<string, unknown>;
+  if (typeof exit !== "number" || !Number.isFinite(exit)) return undefined;
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return undefined;
+  return { exit, ms, tree: typeof tree === "string" ? tree : "" };
+}
+
 function parseLine(line: string): RunEvent | undefined {
   let value: unknown;
   try {
@@ -31,7 +51,7 @@ function parseLine(line: string): RunEvent | undefined {
     return undefined;
   }
   if (typeof value !== "object" || value === null) return undefined;
-  const { ts, stage, action, task, extra } = value as Record<string, unknown>;
+  const { ts, stage, action, task, extra, ref, tests, reason } = value as Record<string, unknown>;
   if (typeof ts !== "string" || !ISO_TIME.test(ts) || Number.isNaN(Date.parse(ts))) return undefined;
   if (typeof stage !== "string" || !stage || typeof action !== "string" || !action) return undefined;
   return {
@@ -40,6 +60,9 @@ function parseLine(line: string): RunEvent | undefined {
     action,
     task: typeof task === "string" ? task : "",
     extra: Array.isArray(extra) ? extra.filter((item) => typeof item === "string") : [],
+    ref: typeof ref === "string" ? ref : "",
+    tests: parseTests(tests),
+    reason: typeof reason === "string" ? reason : "",
   };
 }
 
@@ -130,4 +153,18 @@ export function runTiming(events: RunEvent[]): RunTiming {
     first: events.length ? iso(first) : null,
     last: events.length ? iso(last) : null,
   };
+}
+
+export function runOutcome(events: RunEvent[]): RunOutcome {
+  const tests: Record<string, ReviewTests> = {};
+  const notes: RunNote[] = [];
+  for (const { ts, stage, action, ref, tests: result, reason } of events) {
+    if (action === "completed" && ref && result !== undefined) {
+      tests[ref] = result;
+    }
+    if (stage === "run" && (action === "waived" || action === "closed") && reason) {
+      notes.push({ action, reason, ts: iso(ts) });
+    }
+  }
+  return { tests, notes };
 }

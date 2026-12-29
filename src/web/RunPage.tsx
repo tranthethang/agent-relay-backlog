@@ -9,7 +9,9 @@ import {
   type Finding,
   type KnowledgeItem,
   type Review,
+  type ReviewTests,
   type RunDetail,
+  type RunNote,
   type RunResponse,
   type RunTask,
   type TaskTiming,
@@ -39,6 +41,8 @@ const planId = (task: RunTask) => `10-plan/${task.id}.md`;
 const reportId = (task: RunTask) => `20-implement/${task.id}.md`;
 const reviewId = (review: Review) =>
   `${review.kind === "self" ? "30-self-review" : "40-cross-review"}/${review.round}.md`;
+const reviewRef = (review: Review) =>
+  `${review.kind === "self" ? "30-self-review" : "40-cross-review"}/${review.round}.json`;
 const knowledgeId = (item: KnowledgeItem) => `90-distill/knowledge/${item.file}`;
 const reviewName = (review: Review) =>
   `${review.kind === "self" ? "Self-review" : "Cross-review"} ${review.round}`;
@@ -60,8 +64,15 @@ function findingsText(review: Review): string {
   return plural(review.findings.length, "finding") + (open ? `, ${open} open` : "");
 }
 
+function testsFailed(result: ReviewTests | undefined): boolean {
+  return typeof result === "object" && result.exit !== 0;
+}
+
 /** What a leg of the relay gave, and the section that shows it. */
-function legSummary(run: RunDetail, stage: Stage): { text: string; id?: string } {
+function legSummary(
+  run: RunDetail,
+  stage: Stage,
+): { text: string; id?: string; failedTests?: boolean } {
   if (stage === "plan") {
     return { text: run.approved ? "Approved" : "Not approved", id: OVERVIEW };
   }
@@ -73,7 +84,9 @@ function legSummary(run: RunDetail, stage: Stage): { text: string; id?: string }
   }
   const kind = stage === "self-review" ? "self" : "cross";
   const last = run.reviews.filter((review) => review.kind === kind).at(-1);
-  return last ? { text: findingsText(last), id: reviewId(last) } : { text: "No review" };
+  if (!last) return { text: "No review" };
+  const result = run.outcome?.tests?.[reviewRef(last)];
+  return { text: findingsText(last), id: reviewId(last), failedTests: testsFailed(result) };
 }
 
 function RelayTrack({ run }: { run: RunDetail }) {
@@ -81,7 +94,7 @@ function RelayTrack({ run }: { run: RunDetail }) {
   return (
     <ol aria-label="Stages" className="grid grid-cols-2 gap-x-1.5 gap-y-5 sm:grid-cols-4">
       {STAGES.map((stage, index) => {
-        const { text, id } = legSummary(run, stage);
+        const { text, id, failedTests } = legSummary(run, stage);
         const state = states[index]!;
         const time = run.timing.stages.find((item) => item.stage === stage)?.total ?? null;
         const body = (
@@ -100,6 +113,9 @@ function RelayTrack({ run }: { run: RunDetail }) {
               {state === "current" && <span className="sr-only"> (current stage)</span>}
             </span>
             <span className="block text-muted-foreground">{text}</span>
+            {failedTests && (
+              <span className="block font-medium text-destructive">Tests failed</span>
+            )}
             <span className="block text-muted-foreground tabular-nums">{formatDuration(time)}</span>
           </>
         );
@@ -303,7 +319,31 @@ function Findings({ findings }: { findings: Finding[] }) {
   );
 }
 
-function ReviewSection({ review, reveal }: { review: Review; reveal?: Reveal }) {
+function ReviewTestResult({ result }: { result?: ReviewTests }) {
+  if (result === undefined) return null;
+  if (result === "not-configured") {
+    return <span className="text-muted-foreground">No test command</span>;
+  }
+  const duration = formatDuration(result.ms);
+  if (result.exit === 0) {
+    return <span className="text-muted-foreground tabular-nums">Tests passed · {duration}</span>;
+  }
+  return (
+    <span className="font-medium text-destructive tabular-nums">
+      Tests failed (exit {result.exit}) · {duration}
+    </span>
+  );
+}
+
+function ReviewSection({
+  review,
+  tests,
+  reveal,
+}: {
+  review: Review;
+  tests?: ReviewTests;
+  reveal?: Reveal;
+}) {
   const id = reviewId(review);
   // The findings above already say most of what the notes say.
   const [notes, setNotes] = useState(review.findings.length === 0);
@@ -316,6 +356,7 @@ function ReviewSection({ review, reveal }: { review: Review; reveal?: Reveal }) 
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <h3 className="text-lg font-semibold">{reviewName(review)}</h3>
         <span className="text-muted-foreground">{findingsText(review)}</span>
+        <ReviewTestResult result={tests} />
         <span className="text-muted-foreground sm:ml-auto">{tool || "Unknown tool"}</span>
       </div>
       {review.findings.length > 0 && <Findings findings={review.findings} />}
@@ -517,6 +558,22 @@ function Outline({ run, onSelect }: { run: RunDetail; onSelect: (id: string) => 
   );
 }
 
+function RunNotes({ notes }: { notes: RunNote[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <ul className="grid gap-1 text-muted-foreground">
+      {notes.map((note, index) => (
+        <li key={index} className="wrap-anywhere">
+          <span className="font-medium text-foreground">
+            {note.action === "waived" ? "Review waived: " : "Closed with a note: "}
+          </span>
+          {note.reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function RunPage(props: PageProps & { name: string }) {
   const path = `/api/projects/${props.projectId}/runs/${props.name}`;
   const { data, error } = useData<RunResponse>(path, props.version);
@@ -527,6 +584,8 @@ export function RunPage(props: PageProps & { name: string }) {
   if (!data) return <Status error={error} />;
   const { run } = data;
   const { planTasks, reviews, knowledge } = run;
+  const tests = run.outcome?.tests ?? {};
+  const notes = run.outcome?.notes ?? [];
   return (
     <article>
       <header className="grid gap-3">
@@ -539,6 +598,7 @@ export function RunPage(props: PageProps & { name: string }) {
           <Copyable value={run.name} label="Copy run name" />
         </div>
         <RunTimes timing={run.timing} />
+        <RunNotes notes={notes} />
         {error && <Alert>{error}</Alert>}
         <Problems problems={run.problems} />
       </header>
@@ -593,7 +653,12 @@ export function RunPage(props: PageProps & { name: string }) {
             <h2 className="-mb-5 text-xl font-bold">Reviews</h2>
             {reviews.length === 0 && <p className="text-muted-foreground">No reviews yet.</p>}
             {reviews.map((review) => (
-              <ReviewSection key={reviewId(review)} review={review} reveal={reveal} />
+              <ReviewSection
+                key={reviewId(review)}
+                review={review}
+                tests={tests[reviewRef(review)]}
+                reveal={reveal}
+              />
             ))}
           </section>
           {knowledge.length > 0 && (

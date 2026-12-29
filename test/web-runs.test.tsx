@@ -2,7 +2,15 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { KnowledgeItem, RunDetail, RunSummary, RunTask, RunTiming, TaskTiming } from "../src/shared/types.ts";
+import type {
+  KnowledgeItem,
+  RunDetail,
+  RunOutcome,
+  RunSummary,
+  RunTask,
+  RunTiming,
+  TaskTiming,
+} from "../src/shared/types.ts";
 import "./web-dom.ts";
 import { App } from "../src/web/App.tsx";
 
@@ -44,6 +52,7 @@ let overview: string;
 let planTasks: RunTask[];
 let knowledge: KnowledgeItem[];
 let timing: RunTiming;
+let outcome: RunOutcome;
 let lifecycle: string;
 let source: FakeEventSource;
 let streams: number;
@@ -72,6 +81,7 @@ async function fakeFetch(url: string): Promise<Response> {
       ...summary("alpha", { lifecycle }),
       problems: [{ file: "x/run.json", reason: "Invalid JSON" }],
       timing,
+      outcome,
       overview,
       planTasks,
       knowledge,
@@ -117,6 +127,7 @@ beforeEach(() => {
   planTasks = [task("T1", { report: "" })];
   knowledge = [];
   timing = { stages: [], tasks: [], stageTime: null, first: null, last: null };
+  outcome = { tests: {}, notes: [] };
   lifecycle = "closed";
   streams = 0;
   searches = [];
@@ -725,5 +736,58 @@ describe("run times", () => {
     await screen.findByText("Overview text");
     expect(taskRow("T1").textContent).toContain("No data");
     expect(taskRow("T1").textContent).not.toContain("running");
+  });
+});
+
+describe("run outcome", () => {
+  it("shows passed, failed, and not-configured test results, and marks failed tests in relay", async () => {
+    outcome = {
+      tests: { "30-self-review/01.json": { exit: 0, ms: 65_000, tree: "clean" } },
+      notes: [],
+    };
+    openRun();
+    const view = render(<App />);
+    await screen.findByText("Overview text");
+    const section = document.getElementById("30-self-review/01.md")!;
+    expect(section.textContent).toContain("Tests passed · 1m 5s");
+    expect(screen.getByRole("list", { name: "Stages" }).textContent).not.toContain("Tests failed");
+    view.unmount();
+
+    outcome = {
+      tests: { "30-self-review/01.json": { exit: 1, ms: 4000, tree: "dirty" } },
+      notes: [],
+    };
+    const view2 = render(<App />);
+    await screen.findByText("Overview text");
+    const section2 = document.getElementById("30-self-review/01.md")!;
+    expect(section2.textContent).toContain("Tests failed (exit 1) · 4s");
+    expect(screen.getByRole("list", { name: "Stages" }).textContent).toContain("Tests failed");
+    view2.unmount();
+
+    outcome = {
+      tests: { "30-self-review/01.json": "not-configured" },
+      notes: [],
+    };
+    const view3 = render(<App />);
+    await screen.findByText("Overview text");
+    expect(document.getElementById("30-self-review/01.md")!.textContent).toContain("No test command");
+    view3.unmount();
+  });
+
+  it("shows waived and closed reasons as plain text in the header", async () => {
+    outcome = {
+      tests: {},
+      notes: [
+        { action: "waived", reason: "solo run", ts: "2026-01-01T00:01:00.000Z" },
+        { action: "closed", reason: "<script>alert(1)</script>", ts: "2026-01-01T00:02:00.000Z" },
+      ],
+    };
+    openRun();
+    render(<App />);
+    await screen.findByText("Overview text");
+    const header = document.querySelector("article header")!;
+    expect(header.textContent).toContain("Review waived: solo run");
+    expect(header.textContent).toContain("Closed with a note: <script>alert(1)</script>");
+    expect(header.querySelector("script")).toBeNull();
   });
 });

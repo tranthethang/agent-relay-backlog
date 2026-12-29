@@ -117,6 +117,7 @@ describe("ProjectReader", () => {
       first: null,
       last: null,
     });
+    expect(detail?.outcome).toEqual({ tests: {}, notes: [] });
     expect(detail?.problems).toEqual([]);
   });
 

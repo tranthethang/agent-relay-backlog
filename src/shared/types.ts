@@ -195,8 +195,24 @@ export interface KnowledgeItem {
   markdown: string;
 }
 
+export type ReviewTests = { exit: number; ms: number; tree: string } | "not-configured";
+
+export interface RunNote {
+  action: "waived" | "closed";
+  reason: string;
+  ts: string;
+}
+
+export interface RunOutcome {
+  /** Last recorded test result for each review ref (e.g. "30-self-review/01.json"). */
+  tests: Record<string, ReviewTests>;
+  /** Waived or closed reasons from stage "run" events. */
+  notes: RunNote[];
+}
+
 export interface RunDetail extends RunSummary {
   timing: RunTiming;
+  outcome: RunOutcome;
   overview: string;
   planTasks: RunTask[];
   reviews: Review[];

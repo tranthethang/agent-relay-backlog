@@ -22,10 +22,10 @@ import type {
   TaskState,
 } from "../shared/types.ts";
 import type { RunStats } from "./stats.ts";
-import { parseEvents, runTiming } from "./timing.ts";
+import { parseEvents, runOutcome, runTiming, type RunEvent } from "./timing.ts";
 
 export const MAX_FILE_SIZE = 2 * 1024 * 1024;
-export type RunContent = Omit<RunDetail, "timing">;
+export type RunContent = Omit<RunDetail, "timing" | "outcome">;
 
 const RUN_NAME = /^(\d{8})-(\d{10,11})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const BRAINSTORM_NAME = /^(\d{8})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
@@ -141,15 +141,20 @@ export class ProjectReader {
     }
   }
 
-  /** Timing from events.jsonl. A bad line is skipped and reported once for the file. */
-  private async timing(name: string, problems: Problem[]): Promise<RunTiming> {
+  /** Parsed events from events.jsonl. A bad line is skipped and reported once for the file. */
+  private async events(name: string, problems: Problem[]): Promise<RunEvent[]> {
     const file = `${name}/events.jsonl`;
     const { events, bad, firstBad } = parseEvents(await this.readText(file, problems));
     if (bad) {
       const lines = bad === 1 ? "1 bad line" : `${bad} bad lines`;
       problems.push({ file, reason: `Skipped ${lines}, first at line ${firstBad}` });
     }
-    return runTiming(events);
+    return events;
+  }
+
+  /** Timing from events.jsonl. */
+  private async timing(name: string, problems: Problem[]): Promise<RunTiming> {
+    return runTiming(await this.events(name, problems));
   }
 
   private async summary(name: string): Promise<{ summary: RunSummary; index: Json | undefined }> {
@@ -257,8 +262,8 @@ export class ProjectReader {
   async run(name: string): Promise<RunDetail | undefined> {
     const content = await this.runContent(name);
     if (!content) return undefined;
-    const timing = await this.timing(name, content.problems);
-    return { ...content, timing };
+    const events = await this.events(name, content.problems);
+    return { ...content, timing: runTiming(events), outcome: runOutcome(events) };
   }
 
   /** What the project stats need from a run. It reads no Markdown file. */

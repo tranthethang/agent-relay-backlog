@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEvents, runTiming } from "../src/server/timing.ts";
+import { parseEvents, runOutcome, runTiming } from "../src/server/timing.ts";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
 
@@ -79,5 +79,47 @@ describe("runTiming", () => {
   it("counts a negative time as 0", () => {
     const result = timing([5, "plan", "started"], [1, "plan", "completed"]);
     expect(result.stageTime).toBe(0);
+  });
+});
+
+describe("runOutcome", () => {
+  const parse = (...rows: [minute: number, stage: string, action: string, more?: object][]) =>
+    parseEvents(
+      rows
+        .map(([minute, stage, action, more]) => JSON.stringify({ ts: at(minute), stage, action, ...more }))
+        .join("\n"),
+    );
+
+  it("collects review test results (last wins) and waived/closed reasons", () => {
+    const parsed = parse(
+      [0, "self-review", "started"],
+      [1, "self-review", "completed", { ref: "30-self-review/01.json", tests: { exit: 1, ms: 3200, tree: "dirty" } }],
+      [2, "self-review", "completed", { ref: "30-self-review/01.json", tests: { exit: 0, ms: 4100, tree: "clean" } }],
+      [3, "cross-review", "completed", { ref: "40-cross-review/01.json", tests: "not-configured" }],
+      [4, "run", "waived", { reason: "single reviewer" }],
+      [5, "run", "closed", { reason: "non-strict review-integrity warnings: failed tests" }],
+    );
+    expect(parsed.bad).toBe(0);
+    expect(runOutcome(parsed.events)).toEqual({
+      tests: {
+        "30-self-review/01.json": { exit: 0, ms: 4100, tree: "clean" },
+        "40-cross-review/01.json": "not-configured",
+      },
+      notes: [
+        { action: "waived", reason: "single reviewer", ts: at(4) },
+        { action: "closed", reason: "non-strict review-integrity warnings: failed tests", ts: at(5) },
+      ],
+    });
+  });
+
+  it("ignores malformed tests and reason without rejecting the event line", () => {
+    const parsed = parse(
+      [0, "self-review", "started"],
+      [2, "self-review", "completed", { ref: "30-self-review/01.json", tests: 5 }],
+      [3, "run", "closed", { reason: {} }],
+    );
+    expect(parsed.bad).toBe(0);
+    expect(runTiming(parsed.events).stageTime).toBe(120_000);
+    expect(runOutcome(parsed.events)).toEqual({ tests: {}, notes: [] });
   });
 });
