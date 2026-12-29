@@ -24,6 +24,8 @@ import {
   type CommandRunner,
 } from "../src/server/service.ts";
 
+const NOT_LOADED: CommandResult = { exitCode: 3, stdout: "", stderr: "Could not find service" };
+
 let homeDir: string;
 
 beforeEach(async () => {
@@ -218,6 +220,7 @@ describe("ServiceManager (darwin / launchd)", () => {
   it("waits for launchd to report running after install, start, and restart", async () => {
     let prints = 0;
     const { runner } = mockRunner((_cmd, args) => {
+      if (args[0] === "bootout") return NOT_LOADED;
       if (args[0] !== "print") return undefined;
       const state = prints++ === 0 ? "xpcproxy" : "running";
       return { exitCode: 0, stdout: `state = ${state}\npid = 1234\n`, stderr: "" };
@@ -230,17 +233,71 @@ describe("ServiceManager (darwin / launchd)", () => {
     }
   });
 
+  it.each([0, 36])("waits for launchd to unload the old service before a re-install (bootout exit %i)", async (code) => {
+    let state: "absent" | "running" | "stopping" = "absent";
+    let stoppingPrints = 0;
+    const { runner } = mockRunner((_cmd, args) => {
+      if (args[0] === "bootout") {
+        if (state === "absent") return NOT_LOADED;
+        state = "stopping";
+        stoppingPrints = 0;
+        return { exitCode: code, stdout: "", stderr: "" };
+      }
+      if (args[0] === "kickstart" && state === "absent") return NOT_LOADED;
+      if (args[0] === "bootstrap") {
+        if (state !== "absent") return { exitCode: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" };
+        state = "running";
+      }
+      if (args[0] === "print") {
+        if (state === "stopping" && ++stoppingPrints === 2) state = "absent";
+        if (state === "absent") return NOT_LOADED;
+        return { exitCode: 0, stdout: `state = ${state}\n`, stderr: "" };
+      }
+      return undefined;
+    });
+    const mgr = darwinManager(runner);
+    await mgr.install();
+    expect((await mgr.install()).running).toBe(true);
+    expect((await mgr.stop()).running).toBe(false);
+    expect((await mgr.start()).running).toBe(true);
+  });
+
+  it("keeps the plist when launchd does not unload the service in time", async () => {
+    let loaded = false;
+    const { runner } = mockRunner((_cmd, args) => {
+      if (args[0] === "bootout" && !loaded) return NOT_LOADED;
+      if (args[0] === "bootstrap") loaded = true;
+      return args[0] === "print" ? { exitCode: 0, stdout: "state = running\n", stderr: "" } : undefined;
+    });
+    const mgr = createServiceManager({
+      platform: "darwin",
+      homeDir,
+      uid: 501,
+      nodePath: "/usr/local/bin/node",
+      cliPath: "/usr/local/lib/dist/cli.js",
+      runner,
+      isPortFree: async () => true,
+      stopWaitMs: 0,
+    });
+    const { serviceFile } = await mgr.install();
+    await expect(mgr.uninstall()).rejects.toThrow(/did not unload/);
+    expect(existsSync(serviceFile)).toBe(true);
+  });
+
   it("reports a service that never starts as not running", async () => {
-    const { runner } = mockRunner((_cmd, args) =>
-      args[0] === "print" ? { exitCode: 0, stdout: "state = spawn scheduled\n", stderr: "" } : undefined,
-    );
+    const { runner } = mockRunner((_cmd, args) => {
+      if (args[0] === "bootout") return NOT_LOADED;
+      return args[0] === "print" ? { exitCode: 0, stdout: "state = spawn scheduled\n", stderr: "" } : undefined;
+    });
     expect((await darwinManager(runner, 10).install()).running).toBe(false);
   });
 
   it("keeps the plist when bootout fails on uninstall", async () => {
     let fail = false;
     const { runner } = mockRunner((_cmd, args) => {
-      if (args[0] === "bootout" && fail) return { exitCode: 1, stdout: "", stderr: "Operation not permitted" };
+      if (args[0] === "bootout") {
+        return fail ? { exitCode: 1, stdout: "", stderr: "Operation not permitted" } : NOT_LOADED;
+      }
       return args[0] === "print" ? { exitCode: 0, stdout: "state = running\n", stderr: "" } : undefined;
     });
     const mgr = darwinManager(runner);
@@ -251,9 +308,12 @@ describe("ServiceManager (darwin / launchd)", () => {
   });
 
   it("rejects _npx install and surfaces launchctl stderr on failure", async () => {
-    const { runner } = mockRunner((_cmd, args) =>
-      args[0] === "bootstrap" ? { exitCode: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" } : undefined,
-    );
+    const { runner } = mockRunner((_cmd, args) => {
+      if (args[0] === "bootout") return NOT_LOADED;
+      return args[0] === "bootstrap"
+        ? { exitCode: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" }
+        : undefined;
+    });
     const npxMgr = createServiceManager({
       platform: "darwin",
       homeDir,
@@ -400,15 +460,16 @@ describe("ServiceManager (linux / systemd --user)", () => {
 describe.each(["darwin", "linux"] as const)("install port (%s)", (platform) => {
   const setup = (busy: number[]) => {
     let running = true;
-    const { calls, runner } = mockRunner((_cmd, args) =>
-      args.includes("print") || args.includes("show")
+    const { calls, runner } = mockRunner((_cmd, args) => {
+      if (args[0] === "bootout") return NOT_LOADED;
+      return args.includes("print") || args.includes("show")
         ? {
             exitCode: 0,
             stdout: running ? "state = running\nActiveState=active\n" : "state = waiting\nActiveState=failed\n",
             stderr: "",
           }
-        : undefined,
-    );
+        : undefined;
+    });
     const manager = createServiceManager({
       platform,
       homeDir,

@@ -11,6 +11,8 @@ export const LAUNCHD_LABEL = "io.agent-relay.backlog";
 export const SYSTEMD_UNIT = "atry-backlog.service";
 export const START_WAIT_MS = 2000;
 export const START_POLL_MS = 100;
+/** Longer than the 20 seconds after which launchd kills a service that does not exit. */
+export const STOP_WAIT_MS = 25_000;
 export const SYSTEMD_LOG_INFO = "journalctl --user -u atry-backlog";
 
 export type ServicePlatform = "darwin" | "linux";
@@ -42,6 +44,8 @@ export interface ServiceOptions {
   runner?: CommandRunner;
   /** How long to wait for launchd to report a started service as running. */
   startWaitMs?: number;
+  /** How long to wait for launchd to unload a stopped service. */
+  stopWaitMs?: number;
   /** Tell whether the service can listen on a port. */
   isPortFree?: (port: number) => Promise<boolean>;
 }
@@ -236,6 +240,9 @@ async function runOrThrow(runner: CommandRunner, command: string, args: string[]
   return result;
 }
 
+/** EINPROGRESS: launchd is still stopping the service. */
+const LAUNCHD_IN_PROGRESS = 36;
+
 function isLaunchdNotLoaded(result: CommandResult): boolean {
   const text = `${result.stderr}\n${result.stdout}`.toLowerCase();
   return (
@@ -272,6 +279,7 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
   const cliPath = options.cliPath ?? fileURLToPath(import.meta.url);
   const runner = options.runner ?? defaultCommandRunner;
   const startWaitMs = options.startWaitMs ?? START_WAIT_MS;
+  const stopWaitMs = options.stopWaitMs ?? STOP_WAIT_MS;
 
   const isPortFree = options.isPortFree ?? defaultIsPortFree;
 
@@ -338,11 +346,20 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
       return current;
     };
 
+    /** bootout can return before the process has exited, and a bootstrap then fails, so wait. */
     const bootout = async (): Promise<void> => {
       const res = await runner("launchctl", ["bootout", target()]);
-      if (res.exitCode !== 0 && !isLaunchdNotLoaded(res)) {
+      if (isLaunchdNotLoaded(res)) return;
+      if (res.exitCode !== 0 && res.exitCode !== LAUNCHD_IN_PROGRESS) {
         const detail = res.stderr.trim() || res.stdout.trim() || `exit code ${res.exitCode}`;
         throw new Error(`launchctl bootout ${target()} failed: ${detail}`);
+      }
+      const deadline = Date.now() + stopWaitMs;
+      while (!isLaunchdNotLoaded(await runner("launchctl", ["print", target()]))) {
+        if (Date.now() >= deadline) {
+          throw new Error(`launchd did not unload ${target()} in time. Try again.`);
+        }
+        await new Promise((done) => setTimeout(done, START_POLL_MS));
       }
     };
 
@@ -359,7 +376,7 @@ export function createServiceManager(options: ServiceOptions = {}): ServiceManag
         await mkdir(dirname(serviceFile), { recursive: true });
         await mkdir(dirname(logFile), { recursive: true });
         await writeFile(serviceFile, generateLaunchdPlist({ nodePath, cliPath, port, logFile }), "utf8");
-        await runner("launchctl", ["bootout", target()]);
+        await bootout();
         await runOrThrow(runner, "launchctl", ["bootstrap", domain(), serviceFile]);
         return statusAfterStart();
       },
