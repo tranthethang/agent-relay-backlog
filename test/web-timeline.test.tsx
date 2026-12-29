@@ -91,6 +91,29 @@ describe("Timeline", () => {
     const rect = stopped.container.querySelector("rect")!;
     expect(rect.getAttribute("class")).toBe("fill-stopped");
     expect(rect.getAttribute("width")).toBe("20");
+    expect(screen.getByRole("img").getAttribute("aria-label")).toContain("not finished");
+    expect(screen.getByRole("img").getAttribute("aria-label")).not.toContain("time ");
+  });
+
+  it("ends an idle open span at timing.last with stopped color and no time", () => {
+    const run = {
+      lifecycle: "implementing",
+      planTasks: [],
+      timing: {
+        stages: [{ stage: "implement", spans: [span(0, null)], total: null }],
+        tasks: [],
+        stageTime: null,
+        first: at(0),
+        last: at(10),
+      },
+    } as unknown as RunDetail;
+    const { container } = render(<Timeline run={run} onSelect={vi.fn()} />);
+    const rect = container.querySelector("rect")!;
+    expect(rect.getAttribute("class")).toBe("fill-stopped");
+    expect(Number(rect.getAttribute("width"))).toBeGreaterThanOrEqual(20);
+    const label = screen.getByRole("img").getAttribute("aria-label")!;
+    expect(label).toContain("not finished");
+    expect(label).not.toContain("time ");
   });
 
   it("names each task bar, reaches it with Tab, and opens its task", async () => {

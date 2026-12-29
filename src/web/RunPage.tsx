@@ -14,11 +14,13 @@ import {
   type RunNote,
   type RunResponse,
   type RunTask,
+  type StageTiming,
   type TaskTiming,
 } from "../shared/types.ts";
 import {
   Alert,
   Copyable,
+  formatDateTime,
   Inline,
   LifecycleTag,
   Problems,
@@ -31,7 +33,7 @@ import {
 } from "./common.tsx";
 import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
-import { isActive, LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
+import { isActive, isIdle, LEG_COLOR, legs, STAGES, type Stage } from "./relay.tsx";
 import { formatDate, formatDuration, plural, sentence, withoutTitle } from "./text.ts";
 import { TaskGraph, taskIcon } from "./TaskGraph.tsx";
 import { Timeline } from "./Timeline.tsx";
@@ -89,14 +91,34 @@ function legSummary(
   return { text: findingsText(last), id: reviewId(last), failedTests: testsFailed(result) };
 }
 
-function RelayTrack({ run }: { run: RunDetail }) {
+function StageTime({ timing, live }: { timing?: StageTiming; live: boolean }) {
+  const open = timing?.spans.find((span) => span.end === null);
+  const running = live && open !== undefined;
+  const now = useNow(running);
+  if (running) {
+    const elapsed = Math.max(0, now - Date.parse(open.start));
+    const total = (timing?.total ?? 0) + elapsed;
+    return (
+      <span className="block text-muted-foreground tabular-nums">
+        {formatDuration(total)} (running)
+      </span>
+    );
+  }
+  return (
+    <span className="block text-muted-foreground tabular-nums">
+      {formatDuration(timing?.total ?? null)}
+    </span>
+  );
+}
+
+function RelayTrack({ run, live }: { run: RunDetail; live: boolean }) {
   const states = legs(run);
   return (
     <ol aria-label="Stages" className="grid grid-cols-2 gap-x-1.5 gap-y-5 sm:grid-cols-4">
       {STAGES.map((stage, index) => {
         const { text, id, failedTests } = legSummary(run, stage);
         const state = states[index]!;
-        const time = run.timing.stages.find((item) => item.stage === stage)?.total ?? null;
+        const stageTiming = run.timing.stages.find((item) => item.stage === stage);
         const body = (
           <>
             <span
@@ -116,7 +138,7 @@ function RelayTrack({ run }: { run: RunDetail }) {
             {failedTests && (
               <span className="block font-medium text-destructive">Tests failed</span>
             )}
-            <span className="block text-muted-foreground tabular-nums">{formatDuration(time)}</span>
+            <StageTime timing={stageTiming} live={live} />
           </>
         );
         return (
@@ -586,6 +608,8 @@ export function RunPage(props: PageProps & { name: string }) {
   const { planTasks, reviews, knowledge } = run;
   const tests = run.outcome?.tests ?? {};
   const notes = run.outcome?.notes ?? [];
+  const idle = isIdle(run);
+  const live = isActive(run) && !idle;
   return (
     <article>
       <header className="grid gap-3">
@@ -598,12 +622,17 @@ export function RunPage(props: PageProps & { name: string }) {
           <Copyable value={run.name} label="Copy run name" />
         </div>
         <RunTimes timing={run.timing} />
+        {idle && run.timing.last && (
+          <p className="text-muted-foreground tabular-nums">
+            No activity since {formatDateTime(Date.parse(run.timing.last))}
+          </p>
+        )}
         <RunNotes notes={notes} />
         {error && <Alert>{error}</Alert>}
         <Problems problems={run.problems} />
       </header>
       <div className="my-8">
-        <RelayTrack run={run} />
+        <RelayTrack run={run} live={live} />
       </div>
       <Timeline run={run} onSelect={show} />
       <div className="grid gap-10 border-t pt-8 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14">
@@ -641,7 +670,7 @@ export function RunPage(props: PageProps & { name: string }) {
                     key={task.id}
                     task={task}
                     timing={run.timing.tasks.find((item) => item.id === task.id)}
-                    active={isActive(run)}
+                    active={live}
                     only={planTasks.length === 1}
                     reveal={reveal}
                   />

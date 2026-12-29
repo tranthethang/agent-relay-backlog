@@ -129,6 +129,9 @@ export interface RunTiming {
 /** A task that takes longer is marked. */
 export const LONG_TASK_MS = 60 * 60 * 1000;
 
+/** An active run with no event for longer than this is idle. */
+export const IDLE_MS = 24 * 60 * 60 * 1000;
+
 /** Times in milliseconds. Each value is null without a time. */
 export interface Distribution {
   count: number;

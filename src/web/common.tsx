@@ -95,6 +95,9 @@ export function StatusTag({ status }: { status: string }) {
   );
 }
 
+/** Local date and time in YYYY-MM-DD HH:MM:SS format. */
+export const formatDateTime = (ms: number): string => new Date(ms).toLocaleString("sv-SE");
+
 /** The current time, updated each second while `enabled`. */
 export function useNow(enabled: boolean): number {
   const [now, setNow] = useState(Date.now);

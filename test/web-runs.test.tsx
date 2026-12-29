@@ -737,6 +737,125 @@ describe("run times", () => {
     expect(taskRow("T1").textContent).toContain("No data");
     expect(taskRow("T1").textContent).not.toContain("running");
   });
+
+  it("treats an active run silent for 25h as idle with no timer, and resumes on a live update", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const intervals = vi.spyOn(globalThis, "setInterval");
+    try {
+      const now = Date.parse("2026-12-29T12:00:00.000Z");
+      vi.setSystemTime(now);
+      const ago = (hours: number) => new Date(now - hours * 3600_000).toISOString();
+
+      lifecycle = "implementing";
+      planTasks = [task("T1", { status: "in-progress" })];
+      timing = {
+        stages: [{ stage: "implement", spans: [{ start: ago(26), end: null }], total: null }],
+        tasks: [{ id: "T1", spans: [{ start: ago(25.5), end: null }], total: null, extra: null }],
+        stageTime: null,
+        first: ago(26),
+        last: ago(25),
+      };
+      openRun();
+      const view = render(<App />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+
+      expect(document.querySelector("article header")!.textContent).toContain("No activity since");
+      expect(taskRow("T1").textContent).toContain("No data");
+      expect(taskRow("T1").textContent).not.toContain("running");
+      expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+        "fill-stopped",
+      );
+      expect(intervals).not.toHaveBeenCalled();
+
+      // A new event arrives: last is now 10 seconds ago -> resumes counting up.
+      const tenSecAgo = new Date(now - 10_000).toISOString();
+      timing = {
+        ...timing,
+        tasks: [{ id: "T1", spans: [{ start: tenSecAgo, end: null }], total: null, extra: null }],
+        last: tenSecAgo,
+      };
+      await act(async () => void source.dispatchEvent(new Event("changed")));
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(document.querySelector("article header")!.textContent).not.toContain("No activity since");
+      expect(taskRow("T1").textContent).toContain("10s (running)");
+      expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+        "fill-baton",
+      );
+      expect(intervals).toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      intervals.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps an active run with a 23h-old last event live, and never marks closed/abandoned idle", async () => {
+    const now = Date.now();
+    const ago = (hours: number) => new Date(now - hours * 3600_000).toISOString();
+
+    lifecycle = "implementing";
+    planTasks = [task("T1", { status: "in-progress" })];
+    timing = {
+      stages: [{ stage: "implement", spans: [{ start: ago(23.5), end: null }], total: null }],
+      tasks: [{ id: "T1", spans: [{ start: ago(23.2), end: null }], total: null, extra: null }],
+      stageTime: null,
+      first: ago(23.5),
+      last: ago(23),
+    };
+    openRun();
+    const view = render(<App />);
+    await screen.findByText("Overview text");
+    expect(document.querySelector("article header")!.textContent).not.toContain("No activity since");
+    expect(taskRow("T1").textContent).toContain("(running)");
+    expect(view.container.querySelector('[data-row="T1"] rect')!.getAttribute("class")).toBe(
+      "fill-baton",
+    );
+    view.unmount();
+
+    for (const finished of ["closed", "abandoned"]) {
+      lifecycle = finished;
+      timing = { ...timing, last: ago(48) };
+      const v = render(<App />);
+      await screen.findByText("Overview text");
+      expect(document.querySelector("article header")!.textContent).not.toContain(
+        "No activity since",
+      );
+      v.unmount();
+    }
+  });
+
+  it("counts up a running stage cell in the relay track", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      const now = Date.parse("2026-12-29T12:00:00.000Z");
+      vi.setSystemTime(now);
+      const minAgo = (m: number) => new Date(now - m * 60_000).toISOString();
+      lifecycle = "self-review";
+      timing = {
+        stages: [
+          {
+            stage: "self-review",
+            spans: [
+              { start: minAgo(10), end: minAgo(5) },
+              { start: minAgo(2), end: null },
+            ],
+            total: 5 * 60_000,
+          },
+        ],
+        tasks: [],
+        stageTime: 5 * 60_000,
+        first: minAgo(10),
+        last: minAgo(2),
+      };
+      openRun();
+      const view = render(<App />);
+      await act(() => vi.advanceTimersByTimeAsync(10));
+      expect(screen.getByRole("list", { name: "Stages" }).textContent).toContain("7m 0s (running)");
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("run outcome", () => {

@@ -2,8 +2,8 @@
 import { cn } from "cn";
 import { useState } from "react";
 import type { RunDetail, Span } from "../shared/types.ts";
-import { useNow } from "./common.tsx";
-import { isActive } from "./relay.tsx";
+import { formatDateTime, useNow } from "./common.tsx";
+import { isActive, isIdle } from "./relay.tsx";
 import { formatDuration, sentence } from "./text.ts";
 
 /** A longer wait without a running stage or task is shortened. */
@@ -89,18 +89,20 @@ function rows(run: RunDetail): Row[] {
     .sort((a, b) => Date.parse(a.spans[0]!.start) - Date.parse(b.spans[0]!.start));
 }
 
-const dateTime = (ms: number) => new Date(ms).toLocaleString("sv-SE");
-
 export function Timeline({ run, onSelect }: { run: RunDetail; onSelect: (id: string) => void }) {
   const lines = rows(run);
   const active = isActive(run);
-  const now = useNow(active && lines.some((row) => row.spans.some((span) => span.end === null)));
+  const idle = isIdle(run);
+  const live = active && !idle;
+  const now = useNow(live && lines.some((row) => row.spans.some((span) => span.end === null)));
   const [shown, setShown] = useState("");
   if (lines.length === 0) return null;
 
+  const lastMs = run.timing.last ? Date.parse(run.timing.last) : null;
   const interval = (span: Span): Interval => {
     const start = Date.parse(span.start);
-    const end = span.end === null ? (active ? now : start) : Date.parse(span.end);
+    const end =
+      span.end === null ? (live ? now : idle && lastMs !== null ? lastMs : start) : Date.parse(span.end);
     return [start, Math.max(start, end)];
   };
   const { width, x, breaks } = axis(lines.flatMap((row) => row.spans.map(interval)));
@@ -145,18 +147,26 @@ export function Timeline({ run, onSelect }: { run: RunDetail; onSelect: (id: str
                 {row.spans.map((span) => {
                   const [start, end] = interval(span);
                   const open = span.end === null;
-                  const running = open && active;
-                  const text = [
+                  const running = open && live;
+                  const parts = [
                     row.name,
-                    `start ${dateTime(start)}`,
-                    running ? "running now" : open ? "not finished" : `end ${dateTime(end)}`,
-                    `time ${formatDuration(open && !active ? null : end - start)}`,
-                  ].join(", ");
+                    `start ${formatDateTime(start)}`,
+                    running ? "running now" : open ? "not finished" : `end ${formatDateTime(end)}`,
+                  ];
+                  if (!open || running) parts.push(`time ${formatDuration(end - start)}`);
+                  const text = parts.join(", ");
+                  const spanWidth = x(end) - x(start);
+                  const barWidth =
+                    open && !live
+                      ? idle
+                        ? Math.max(STOPPED_WIDTH, spanWidth)
+                        : STOPPED_WIDTH
+                      : Math.max(2, spanWidth);
                   const bar = (
                     <rect
                       x={x(start)}
                       y={y + (ROW_HEIGHT - BAR_HEIGHT) / 2}
-                      width={open && !active ? STOPPED_WIDTH : Math.max(2, x(end) - x(start))}
+                      width={barWidth}
                       height={BAR_HEIGHT}
                       rx={2}
                       className={cn(

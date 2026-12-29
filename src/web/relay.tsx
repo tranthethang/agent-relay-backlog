@@ -1,6 +1,6 @@
 /** The relay track: how far a run got, as four legs. */
 import { cn } from "cn";
-import type { RunSummary } from "../shared/types.ts";
+import { IDLE_MS, type RunSummary, type RunTiming } from "../shared/types.ts";
 
 export const STAGES = ["plan", "implement", "self-review", "cross-review"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -11,6 +11,13 @@ const FINISHED = new Set(["closed", "abandoned"]);
 /** A run that still needs work. A run without a lifecycle is unknown, so it is not active. */
 export const isActive = (run: Pick<RunSummary, "lifecycle">): boolean =>
   run.lifecycle !== "" && !FINISHED.has(run.lifecycle);
+
+/** An active run whose last event is older than IDLE_MS. */
+export const isIdle = (
+  run: Pick<RunSummary, "lifecycle"> & { timing: Pick<RunTiming, "last"> },
+  now = Date.now(),
+): boolean =>
+  isActive(run) && Boolean(run.timing.last) && now - Date.parse(run.timing.last!) > IDLE_MS;
 
 export function legs(run: Pick<RunSummary, "lifecycle" | "stage">): LegState[] {
   const at = STAGES.indexOf(run.stage as Stage);
