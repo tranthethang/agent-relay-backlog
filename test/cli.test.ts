@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -88,8 +88,50 @@ describe("atry-backlog", () => {
   });
 
   it("prints help and version", () => {
-    expect(run(["--help"]).stdout).toContain("--no-open");
+    const help = run(["--help"]);
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain("--no-open");
+    expect(help.stdout).toContain("service");
     expect(run(["--version"]).stdout.trim()).toBe("0.0.0");
+  });
+
+  it("prints service help and exits 0", () => {
+    const result = run(["service", "--help"]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("atry-backlog service <action>");
+    expect(result.stdout).toContain("install");
+    expect(result.stdout).toContain("uninstall");
+    expect(result.stdout).toContain("status");
+  });
+
+  it("rejects unknown commands and invalid service actions", () => {
+    const unknownCmd = run(["bogus"]);
+    expect(unknownCmd.status).not.toBe(0);
+    expect(unknownCmd.stderr).toContain('Unknown command "bogus"');
+
+    const missingAction = run(["service"]);
+    expect(missingAction.status).not.toBe(0);
+    expect(missingAction.stderr).toContain("missing service action");
+
+    const unknownAction = run(["service", "bogus"]);
+    expect(unknownAction.status).not.toBe(0);
+    expect(unknownAction.stderr).toContain('unknown service action "bogus"');
+  });
+
+  it("rejects invalid --port on service install", () => {
+    const result = run(["service", "install", "--port", "99999"]);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("--port must be an integer");
+  });
+
+  it.skipIf(process.platform === "win32")("rejects service install when run from an _npx cache path", async () => {
+    const npxDir = join(dir, "_npx", "cache");
+    await mkdir(npxDir, { recursive: true });
+    const npxCli = join(npxDir, "cli.mjs");
+    await copyFile(CLI, npxCli);
+    const result = spawnSync(process.execPath, [npxCli, "service", "install"], { env, encoding: "utf8" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("npm install -g @tranthethang/agent-relay-backlog");
   });
 
   it.skipIf(process.platform === "win32")("exits cleanly on SIGTERM with an open SSE stream", async () => {
