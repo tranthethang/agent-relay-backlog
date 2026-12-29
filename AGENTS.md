@@ -15,6 +15,7 @@ A read-only web viewer for `.agent-relay` data. The command is `atry-backlog`.
 - `src/web/components/ui/`: shadcn/ui components on Base UI (`components.json`).
 - `src/web/styles.css`: the colors, as tokens for the light and dark themes.
 - `test/`: Vitest tests. Fixtures are in `test/fixtures/agent-relay/`.
+- `scripts/notices.mjs`: generates `dist/THIRD_PARTY_NOTICES.md` for all bundled packages and deletes intermediate build metadata.
 - `scripts/smoke.mjs`: installs the packed tarball and checks it.
 - `scripts/next-version.mjs`: the next release version from git tags.
 - `.github/workflows/`: `ci.yml`, `codeql.yml`, and `release.yml`.
@@ -43,4 +44,7 @@ node scripts/smoke.mjs # after a build
 - Take a project id and a run or brainstorm name from the browser, never a file path to read.
 - Read project files through `src/server/reader.ts`, which keeps every path inside `.agent-relay`.
 - Parse run data leniently. Ignore unknown keys, and report an unreadable file with its reason.
-- Keep libraries that the build bundles in `devDependencies`.
+- Keep libraries that the build bundles in `devDependencies`. Every bundled package must have a
+  license text, or `npm run build` fails.
+- An active run is idle after `IDLE_MS` (24 hours without an event). Every place that counts up
+  uses the single `isIdle` helper in `src/web/relay.tsx`.

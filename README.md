@@ -91,17 +91,17 @@ Active runs appear first, followed by older runs grouped by month. Each row show
 
 Select a column header to sort the table. Select it again to reverse the order, and a third time to restore the default. On narrow screens, a sort menu replaces the headers. The brainstorm list also supports filtering and sorting. Filters and sort order stay in the URL, so copied links keep your view.
 
-A run page opens with the same relay track. Select any stage to jump straight to it. Tasks start collapsed, except tasks in progress.
+A run page opens with the same relay track. Select any stage to jump straight to it. Tasks start collapsed, except tasks in progress. When a run has a waived review or a close reason in `events.jsonl`, the header shows it as plain text (`Review waived: …` or `Closed with a note: …`). Each review section also displays its test result (`Tests passed`, `Tests failed (exit N)` with duration, or `No test command`), and a review cell in the relay track flags **Tests failed** when its last review failed tests.
 
 If a run has distilled knowledge under `90-distill/knowledge/`, a **Knowledge** section appears after the reviews. Each item shows its type, origin, text, scope, and evidence. The viewer ignores `90-distill/manifest.json`.
 
 Each run page displays these elapsed times from `events.jsonl`:
 
-- **Stage time:** the sum of each stage's durations. Each stage also shows its own time.
+- **Stage time:** the sum of each stage's durations. Each stage also shows its own time, and a running stage counts up live in the relay track.
 - **Calendar time:** the span from the first event of the run to the last.
 - **Task time:** the elapsed time per task. Tasks over 60 minutes carry an **Over 60 min** label. Tasks in progress count up live.
 
-The **Timeline** plots stages and tasks on one time axis. Idle gaps longer than 30 minutes collapse into a break showing the real gap length. Hover over a bar or focus it with Tab to inspect its start, end, and duration. Select a task bar to open that task.
+The **Timeline** plots stages and tasks on one responsive time axis with local-time labels and a legend listing only the bar colors present (`Stage`, `Task`, `Running`, `Not finished`). Idle gaps longer than 30 minutes collapse into a break showing the real gap length. If an active run has had no new event for more than 24 hours, the header shows **No activity since** with the last event time, open tasks show **No data**, and open timeline bars stop at the last event instead of ticking. Hover over a bar or focus it with Tab to inspect its start, end, and duration. Select a task bar to open that task.
 
 Open tasks also display their size: **Planned files**, **Files outside the plan**, and **Time**.
 
@@ -131,7 +131,7 @@ The **Stats** page aggregates one project's runs:
 - **Calendar time:** the span from the project's first event to its last.
 - **Distributions:** count, median, p90, mean, and max time for tasks, stages, and runs. Only finished items count.
 - **Long tasks:** tasks over 60 minutes, sorted longest first, with links back to each task.
-- **Volume and reviews:** runs per month and review findings grouped by severity, showing how many stay open.
+- **Volume and reviews:** runs per month and review findings grouped by severity, showing how many were open when each review round recorded them (each round counts by itself).
 
 ### Keyboard shortcuts
 
@@ -175,6 +175,7 @@ Keep bundled libraries in `devDependencies`. Follow the security and color token
 | `~/.agent-relay/projects.json` fails to load | Check the file for invalid JSON or permissions. The viewer leaves it untouched until you fix or replace it. |
 | A run shows no times | Confirm the run folder contains a readable `events.jsonl`. |
 | A file is missing from a run | Check if the file exceeds the 2 MB limit or has an unreadable format. |
+| A project directory is moved or deleted | When the live event stream closes, the open page reloads the project list and shows **The directory does not exist** without a page refresh. Edit or remove the project from the header menu, or reload after restoring the directory. |
 
 ## Known Limits
 
@@ -186,4 +187,4 @@ Keep bundled libraries in `devDependencies`. Follow the security and color token
 
 ## License
 
-[GPL-3.0](LICENSE). The idea of a local web viewer over repository files comes from [Backlog.md](https://github.com/MrLesk/Backlog.md). No Backlog.md code is included.
+[GPL-3.0](LICENSE). The published package includes `dist/THIRD_PARTY_NOTICES.md` with license notices for all bundled libraries and fonts. The idea of a local web viewer over repository files comes from [Backlog.md](https://github.com/MrLesk/Backlog.md). No Backlog.md code is included.
