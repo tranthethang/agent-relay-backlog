@@ -4,13 +4,12 @@ import {
   SEARCH_SORTS,
   type BrainstormDetail,
   type OpenQuestion,
-  type RunDetail,
   type SearchResponse,
   type SearchResult,
   type SearchScope,
   type SearchSort,
 } from "../shared/types.ts";
-import { ProjectReader } from "./reader.ts";
+import { ProjectReader, type RunContent } from "./reader.ts";
 import { RegistryError, type Registry } from "./registry.ts";
 import type { ApiResult } from "./runs-api.ts";
 
@@ -88,7 +87,7 @@ const values = (...parts: string[]): string[] =>
 const questions = (open: OpenQuestion[]): string[] =>
   open.flatMap((item) => values(item.q, item.a, item.b, item.need));
 
-function runSections(run: RunDetail): Section[] {
+function runSections(run: RunContent): Section[] {
   return [
     { scope: "plan", file: "10-plan/overview.md", passages: passages(run.overview) },
     ...run.planTasks.flatMap((task): Section[] => [
@@ -188,7 +187,7 @@ function best(section: Section, query: Query): { score: number; snippet: string 
 
 function searchItem(
   kind: SearchResult["kind"],
-  item: RunDetail | BrainstormDetail,
+  item: RunContent | BrainstormDetail,
   sections: Section[],
   text: string,
   query: Query,
@@ -239,7 +238,7 @@ export async function search(
     reader.brainstormNames(),
   ]);
   const inRuns = await mapSome(runNames, async (name) => {
-    const run = await reader.run(name);
+    const run = await reader.runContent(name);
     return run ? searchItem("run", run, runSections(run), text, query) : [];
   });
   const inBrainstorms = await mapSome(brainstormNames, async (name) => {

@@ -87,6 +87,15 @@ describe("ProjectReader", () => {
     ]);
   });
 
+  it("reads run content without reading events.jsonl", async () => {
+    await writeFile(join(data, RUN, "10-plan", "overview.md"), "# Plan\n");
+    await writeFile(join(data, RUN, "events.jsonl"), "not json\n");
+    const content = await reader().runContent(RUN);
+    expect(content?.overview).toBe("# Plan\n");
+    expect(content?.problems).toEqual([]);
+    expect(await reader().runContent("../outside")).toBeUndefined();
+  });
+
   it("keeps the times and reports the file in the stats when an event line is bad", async () => {
     const line = (action: string, minute: number) =>
       JSON.stringify({ ts: `2026-01-01T00:0${minute}:00.000Z`, stage: "plan", action });

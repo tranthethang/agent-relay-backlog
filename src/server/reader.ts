@@ -25,6 +25,7 @@ import type { RunStats } from "./stats.ts";
 import { parseEvents, runTiming } from "./timing.ts";
 
 export const MAX_FILE_SIZE = 2 * 1024 * 1024;
+export type RunContent = Omit<RunDetail, "timing">;
 
 const RUN_NAME = /^(\d{8})-(\d{10,11})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const BRAINSTORM_NAME = /^(\d{8})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
@@ -197,7 +198,8 @@ export class ProjectReader {
     return { runs: await Promise.all(names.map((name) => this.summary(name))), problems };
   }
 
-  async run(name: string): Promise<RunDetail | undefined> {
+  /** Run content without timing from events.jsonl. */
+  async runContent(name: string): Promise<RunContent | undefined> {
     if (!RUN_NAME.test(name) || !(await this.isDirectory(name))) return undefined;
     const summary = await this.summary(name);
     const { problems } = summary;
@@ -230,8 +232,14 @@ export class ProjectReader {
       ...(await this.reviews(name, "cross", problems)),
     ];
     const knowledge = await this.knowledge(name, problems);
-    const timing = await this.timing(name, problems);
-    return { ...summary, timing, overview, planTasks, reviews, knowledge };
+    return { ...summary, overview, planTasks, reviews, knowledge };
+  }
+
+  async run(name: string): Promise<RunDetail | undefined> {
+    const content = await this.runContent(name);
+    if (!content) return undefined;
+    const timing = await this.timing(name, content.problems);
+    return { ...content, timing };
   }
 
   /** What the project stats need from a run. It reads no Markdown file. */
