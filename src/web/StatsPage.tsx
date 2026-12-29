@@ -162,12 +162,18 @@ function Totals({ stats, projectId }: { stats: StatsResponse; projectId: string 
       </section>
       <section>
         <h2 className="mb-3 text-xl font-bold">Findings</h2>
-        <ul className="max-w-sm divide-y border-y">
+        <p className="mb-3 text-muted-foreground">
+          Each review round counts by itself, so a finding can appear more than once and may have
+          been fixed since.
+        </p>
+        <ul className="max-w-md divide-y border-y">
           {stats.findings.map(({ severity, count, open }) => (
-            <li key={severity} className="flex gap-4 py-2 tabular-nums">
-              <span className="flex-1 font-semibold">{sentence(severity)}</span>
-              <span>{plural(count, "finding")}</span>
-              <span className="w-16 text-right text-muted-foreground">{open} open</span>
+            <li key={severity} className="flex items-baseline gap-x-3 py-2 tabular-nums">
+              <span className="min-w-0 flex-1 font-semibold">{sentence(severity)}</span>
+              <span className="shrink-0 text-right">{plural(count, "finding")}</span>
+              <span className="w-44 shrink-0 text-right text-muted-foreground">
+                {open} open when recorded
+              </span>
             </li>
           ))}
         </ul>
