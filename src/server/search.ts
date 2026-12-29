@@ -111,6 +111,19 @@ function runSections(run: RunDetail): Section[] {
         ],
       }),
     ),
+    // An item without a valid file has no place on the run page to link to.
+    ...run.knowledge
+      .filter((item) => item.file)
+      .map(
+        (item): Section => ({
+          scope: "knowledge",
+          file: `90-distill/knowledge/${item.file}`,
+          passages: [
+            ...values(item.title, item.type, item.origin, ...item.scope, ...item.evidence),
+            ...passages(item.markdown),
+          ],
+        }),
+      ),
   ];
 }
 

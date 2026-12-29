@@ -119,6 +119,33 @@ describe("search", () => {
     expect((await files("old"))[0]).toBe("");
   });
 
+  it("searches distilled knowledge", async () => {
+    const knowledge = join(dir, ".agent-relay", OLD, "90-distill", "knowledge");
+    await mkdir(knowledge, { recursive: true });
+    const item = {
+      id: "01",
+      type: "gotcha",
+      title: "Quokka title",
+      file: "gotcha_01_quokka.md",
+      scope: ["src/wombat.ts"],
+      origin: "agent-claimed",
+      evidence: ["20-implement/numbat.md"],
+    };
+    const invalid = { ...item, title: "Quokka without a file", file: "../quokka.md" };
+    await writeFile(join(knowledge, "index.json"), JSON.stringify({ items: [item, invalid] }));
+    await writeFile(join(knowledge, item.file), "# Quokka title\n\nThe bilby is in the body.\n");
+
+    const file = `90-distill/knowledge/${item.file}`;
+    for (const query of ["quokka", "bilby", "wombat", "numbat", "gotcha agent-claimed"]) {
+      expect((await find(query)).results).toMatchObject([{ scope: "knowledge", file }]);
+    }
+    const scoped = await find("quokka", { scope: "knowledge" });
+    expect(scoped.results.map((result) => result.file)).toEqual([file]);
+    expect(scoped.counts.knowledge).toBe(1);
+    expect(await files("bilby", { scope: "plan" })).toEqual([]);
+
+  });
+
   it("limits the number of results", async () => {
     const reports = join(dir, ".agent-relay", RUN, "20-implement");
     await mkdir(reports);

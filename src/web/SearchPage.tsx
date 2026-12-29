@@ -203,8 +203,8 @@ export function SearchPage({ projectId, projectName, version }: PageProps) {
               {query ? `No result for “${query}”.` : "Type a word to search this project."}
             </EmptyTitle>
             <EmptyDescription>
-              Search reads titles, plans, task reports, review findings, and brainstorm notes. Put
-              an exact phrase in quotes, as in{" "}
+              Search reads titles, plans, task reports, review findings, distilled knowledge, and
+              brainstorm notes. Put an exact phrase in quotes, as in{" "}
               <code className="whitespace-nowrap">"close gate"</code>. Put a minus before a word
               to leave it out, as in{" "}
               <code className="whitespace-nowrap">-test</code>.

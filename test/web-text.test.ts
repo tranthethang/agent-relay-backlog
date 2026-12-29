@@ -24,6 +24,10 @@ describe("text", () => {
   it("names files, months, and snippets", () => {
     expect(fileLabel("20-implement/T2.md")).toBe("Report of T2");
     expect(fileLabel("notes.md")).toBe("Notes");
+    expect(fileLabel("90-distill/knowledge/decision_06_markdown-makes-no-request.md")).toBe(
+      "Knowledge: decision 06 markdown makes no request",
+    );
+    expect(fileLabel("90-distill/knowledge/loose-note.md")).toBe("Knowledge: loose note");
     expect(formatMonth("20261224")).toBe("December 2026");
     expect(formatMonth("bad")).toBe("No date");
     expect(plainSnippet("- Use `a` here")).toBe("Use a here");

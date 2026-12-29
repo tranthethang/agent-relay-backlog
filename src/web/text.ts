@@ -88,6 +88,8 @@ export function fileLabel(file: string): string {
   if (folder === "20-implement") return `Report of ${name}`;
   if (folder === "30-self-review") return `Self-review ${name}`;
   if (folder === "40-cross-review") return `Cross-review ${name}`;
+  // "decision_06_no-request" becomes "decision 06 no request".
+  if (folder === "90-distill/knowledge") return `Knowledge: ${name.replace(/[-_]+/g, " ")}`;
   return folder ? file : sentence(name);
 }
 
