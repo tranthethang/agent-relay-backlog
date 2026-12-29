@@ -1,5 +1,7 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { request } from "./api.ts";
+
+export const RECONNECT_MS = 5000;
 
 /**
  * A number that grows each time the project's files change.
@@ -7,34 +9,66 @@ import { request } from "./api.ts";
  * A hidden tab disconnects. A browser allows six connections to one host over HTTP/1.1,
  * so open streams in hidden tabs would block every other request.
  */
-export function useChanges(projectId: string): number {
+export function useChanges(projectId: string, onClosed?: () => void): number {
   const [version, setVersion] = useState(0);
+  const closed = useRef(onClosed);
+  closed.current = onClosed;
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     let source: EventSource | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const bump = () => setVersion((value) => value + 1);
     let lost = false;
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    const open = () => {
+      if (document.visibilityState === "hidden" || source) return;
+      const current = new EventSource(`/api/projects/${projectId}/events`);
+      source = current;
+      current.addEventListener("changed", bump);
+      current.addEventListener("error", () => {
+        if (source !== current) return;
+        lost = true;
+        if (current.readyState === 2) {
+          current.close();
+          source = undefined;
+          closed.current?.();
+          clearTimer();
+          if (document.visibilityState !== "hidden") {
+            timer = setTimeout(() => {
+              timer = undefined;
+              open();
+            }, RECONNECT_MS);
+          }
+        }
+      });
+      current.addEventListener("open", () => {
+        if (source !== current) return;
+        if (lost) bump();
+        lost = false;
+      });
+    };
     const update = () => {
       if (document.visibilityState === "hidden") {
+        clearTimer();
         source?.close();
         source = undefined;
         lost = true;
         return;
       }
-      if (source) return;
-      source = new EventSource(`/api/projects/${projectId}/events`);
-      source.addEventListener("changed", bump);
-      source.addEventListener("error", () => (lost = true));
-      source.addEventListener("open", () => {
-        if (lost) bump();
-        lost = false;
-      });
+      open();
     };
     update();
     document.addEventListener("visibilitychange", update);
     return () => {
+      clearTimer();
       document.removeEventListener("visibilitychange", update);
       source?.close();
+      source = undefined;
     };
   }, [projectId]);
   return version;
