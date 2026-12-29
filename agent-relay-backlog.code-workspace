@@ -1,0 +1,12 @@
+{
+  "folders": [
+    {
+      "name": "agent-relay-backlog",
+      "path": ".",
+    },
+    {
+      "name": "agent-relay",
+      "path": "../agent-relay",
+    },
+  ],
+}
