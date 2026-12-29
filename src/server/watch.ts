@@ -40,6 +40,18 @@ export class WatchHub {
     return this.projects.size;
   }
 
+  /** Close all watchers, clear all timers, and end all active SSE streams. */
+  close(): void {
+    const all = [...this.projects.values()];
+    this.projects.clear();
+    for (const watched of all) {
+      clearInterval(watched.poll);
+      this.unwatch(watched);
+      for (const client of watched.clients) client.end();
+      watched.clients.clear();
+    }
+  }
+
   async add(projectPath: string, res: ServerResponse): Promise<void> {
     // The client may have left already. Its "close" event will not fire again.
     if (res.destroyed) return;

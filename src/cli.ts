@@ -58,6 +58,15 @@ async function main(): Promise<void> {
   const requested = values.port === undefined ? undefined : parsePort(values.port);
   const server = createAppServer({ webRoot: fileURLToPath(new URL("./web", import.meta.url)) });
   const port = await listen(server, requested);
+  let shuttingDown = false;
+  const shutdown = (): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    server.close(() => process.exit(0));
+    server.closeAllConnections();
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
   const url = `http://${HOST}:${port}/`;
   console.log(`atry-backlog is running at ${url}`);
   if (!values["no-open"]) openBrowser(url);

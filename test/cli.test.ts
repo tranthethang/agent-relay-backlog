@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -90,5 +90,42 @@ describe("atry-backlog", () => {
   it("prints help and version", () => {
     expect(run(["--help"]).stdout).toContain("--no-open");
     expect(run(["--version"]).stdout.trim()).toBe("0.0.0");
+  });
+
+  it.skipIf(process.platform === "win32")("exits cleanly on SIGTERM with an open SSE stream", async () => {
+    const project = join(dir, "proj");
+    await mkdir(join(project, ".agent-relay"), { recursive: true });
+    const child = spawn(process.execPath, [CLI, "--no-open"], { env });
+    children.push(child);
+    const url = await new Promise<string>((done, fail) => {
+      child.stdout.on("data", (chunk) => {
+        const match = /http:\/\/\S+/.exec(String(chunk))?.[0];
+        if (match) done(match);
+      });
+      child.on("exit", (code) => fail(new Error(`exit ${code}`)));
+    });
+
+    const add = await fetch(new URL("/api/projects", url), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "p", path: project }),
+    });
+    expect(add.status).toBe(201);
+
+    const abort = new AbortController();
+    const sse = await fetch(new URL("/api/projects/p/events", url), { signal: abort.signal });
+    expect(sse.status).toBe(200);
+    const reader = sse.body!.getReader();
+    await reader.read();
+
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => {
+      child.once("exit", (code, signal) => done({ code, signal }));
+    });
+    const started = Date.now();
+    child.kill("SIGTERM");
+    const result = await exited;
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(result).toEqual({ code: 0, signal: null });
+    abort.abort();
   });
 });
