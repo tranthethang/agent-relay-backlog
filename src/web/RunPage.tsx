@@ -1,6 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import { cn } from "cn";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -368,6 +368,14 @@ function Knowledge({ item, reveal }: { item: KnowledgeItem; reveal?: Reveal }) {
   useEffect(() => {
     if (id && reveal?.id === id) setOpen(true);
   }, [reveal, id]);
+  // The section is last on the page, so a closed item can be too low to reach the top. Scroll once
+  // more when it is open, but not when a person opens it again.
+  const shown = useRef<Reveal>(undefined);
+  useEffect(() => {
+    if (!open || !id || reveal?.id !== id || shown.current === reveal) return;
+    shown.current = reveal;
+    document.getElementById(id)?.scrollIntoView?.();
+  }, [open, reveal, id]);
   return (
     <Collapsible id={id} open={open} onOpenChange={setOpen} className="border-b">
       <h3>

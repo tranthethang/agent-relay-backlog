@@ -331,6 +331,42 @@ describe("detail pages", () => {
     expect(screen.queryByRole("heading", { name: "About one" })).toBeNull();
   });
 
+  it("scrolls to the item in the address after it opens, and not when it is opened by hand", async () => {
+    const expanded: (string | null | undefined)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      expanded.push(this.querySelector("button")?.getAttribute("aria-expanded"));
+    };
+    try {
+      knowledge = [item("one", "body one")];
+      history.replaceState(
+        null,
+        "",
+        `/p/p/runs/${summary("alpha").name}#90-distill/knowledge/gotcha_01_one.md`,
+      );
+      render(<App />);
+      await screen.findByText("body one");
+      await waitFor(() => expect(expanded.at(-1)).toBe("true"));
+      const calls = expanded.length;
+      const trigger = screen.getByRole("button", { name: /About one/ });
+      await user.click(trigger);
+      await user.click(trigger);
+      await screen.findByText("body one");
+      expect(expanded).toHaveLength(calls);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it("lists an item without a valid file, but gives it no address", async () => {
+    knowledge = [{ ...item("lost", ""), file: "" }];
+    openRun();
+    const { container } = render(<App />);
+    await user.click(await screen.findByRole("button", { name: /About lost/ }));
+    await screen.findByText("No text for this item.");
+    expect(screen.queryByRole("link", { name: /^Knowledge:/ })).toBeNull();
+    expect(container.querySelector('[id^="90-distill"]')).toBeNull();
+  });
+
   it("runs no script from knowledge Markdown and loads nothing remote", async () => {
     knowledge = [item("bad", HOSTILE)];
     openRun();

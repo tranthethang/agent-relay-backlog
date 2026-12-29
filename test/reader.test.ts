@@ -168,6 +168,15 @@ describe("ProjectReader knowledge", () => {
     expect(detail?.problems).toMatchObject([{ file: `${RUN}/90-distill/knowledge/index.json` }]);
   });
 
+  it("reports an index without an items list", async () => {
+    await writeIndex({ schema: 1 });
+    const detail = await reader().run(RUN);
+    expect(detail?.knowledge).toEqual([]);
+    expect(detail?.problems).toEqual([
+      { file: `${RUN}/90-distill/knowledge/index.json`, reason: "No items list" },
+    ]);
+  });
+
   it("reports a missing and an oversized Markdown file", async () => {
     await writeIndex({ items: [{ file: "gone.md" }, { file: "big.md" }] });
     await writeFile(join(folder(), "big.md"), "a".repeat(MAX_FILE_SIZE + 1));
