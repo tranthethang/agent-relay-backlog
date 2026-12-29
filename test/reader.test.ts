@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MAX_FILE_SIZE, ProjectReader } from "../src/server/reader.ts";
+import { readStats } from "../src/server/stats.ts";
 
 const RUN = "20260101-1767225600-some-run";
 
@@ -83,6 +84,18 @@ describe("ProjectReader", () => {
     expect(detail?.timing.stageTime).toBe(120_000);
     expect(detail?.problems).toEqual([
       { file: `${RUN}/events.jsonl`, reason: "Skipped 2 bad lines, first at line 2" },
+    ]);
+  });
+
+  it("keeps the times and reports the file in the stats when an event line is bad", async () => {
+    const line = (action: string, minute: number) =>
+      JSON.stringify({ ts: `2026-01-01T00:0${minute}:00.000Z`, stage: "plan", action });
+    const content = [line("started", 0), "not json", line("completed", 2)];
+    await writeFile(join(data, RUN, "events.jsonl"), content.join("\n"));
+    const stats = await readStats(reader());
+    expect(stats.stageTime).toBe(120_000);
+    expect(stats.problems).toEqual([
+      { file: `${RUN}/events.jsonl`, reason: "Skipped 1 bad line, first at line 2" },
     ]);
   });
 
