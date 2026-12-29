@@ -22,9 +22,16 @@ function pack(destination) {
   const files = entry.files.map((file) => file.path);
   const extra = files.filter((file) => !/^(dist\/|package\.json$|LICENSE$|README\.md$)/.test(file));
   check(extra.length === 0, `The tarball holds unexpected files: ${extra.join(", ")}`);
-  for (const file of ["dist/cli.js", "dist/web/index.html", "LICENSE"]) {
+  for (const file of ["dist/cli.js", "dist/web/index.html", "dist/THIRD_PARTY_NOTICES.md", "LICENSE"]) {
     check(files.includes(file), `The tarball lacks ${file}`);
   }
+  const intermediate = files.filter(
+    (file) => file === "dist/web/licenses.json" || /^dist\/metafile.*\.json$/.test(file),
+  );
+  check(
+    intermediate.length === 0,
+    `The tarball holds intermediate build files: ${intermediate.join(", ")}`,
+  );
   return join(destination, entry.filename);
 }
 
@@ -61,6 +68,15 @@ try {
   npm(["install", "--prefix", prefix, "--no-audit", "--no-fund", "--prefer-online", spec], temporary);
 
   const installed = join(prefix, "node_modules", NAME);
+  const notices = await readFile(join(installed, "dist", "THIRD_PARTY_NOTICES.md"), "utf8");
+  for (const pkg of [
+    "react",
+    "minisearch",
+    "@fontsource-variable/archivo",
+    "@fontsource-variable/jetbrains-mono",
+  ]) {
+    check(notices.includes(`## ${pkg} `), `THIRD_PARTY_NOTICES.md does not name ${pkg}`);
+  }
   const manifest = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
   const command = join(prefix, "node_modules", ".bin", "atry-backlog");
   const env = { ...process.env, HOME: home };

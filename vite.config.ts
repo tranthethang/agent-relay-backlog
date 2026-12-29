@@ -15,6 +15,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     // The page loads from this computer, so one file is enough.
     chunkSizeWarningLimit: 1000,
+    license: { fileName: "licenses.json" },
   },
   // `npx vite` serves the web app and sends API calls to a running atry-backlog.
   server: { host: "127.0.0.1", proxy: { "/api": "http://127.0.0.1:4747" } },
