@@ -250,7 +250,7 @@ describe("search", () => {
     );
     await writeFile(
       join(base, "10-plan", "T1.md"),
-      "Only review appears in this file.\n",
+      "Only review appears in this file. It is dated 20261229.\n",
     );
     await writeFile(
       join(base, "90-distill", "knowledge", "index.json"),
@@ -324,10 +324,13 @@ describe("search", () => {
       expect(res.approximate).toBe(false);
     }
 
-    // Words with digits do not match near numbers.
-    const digits = await find("20261299");
-    expect(digits.results).toEqual([]);
-    expect(digits.approximate).toBe(false);
+    // Words with digits do not match near numbers: one edit, then two swapped digits.
+    expect((await find("20261229", { scope: "plan" })).results).toHaveLength(1);
+    for (const q of ["20261299", "20262129"]) {
+      const digits = await find(q);
+      expect(digits.results).toEqual([]);
+      expect(digits.approximate).toBe(false);
+    }
 
     // Query with no near word returns no result and approximate: false.
     const none = await find("zzzzqqqq");
