@@ -86,11 +86,12 @@ jobs:
           git push origin "v${VERSION}"
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or newer. Node 22 ships npm 10.
+      # It adds provenance by itself for a public repository. `--provenance` fails a private one.
       - name: Install npm for trusted publishing
         run: npm install -g npm@11.15.0
 
       - name: Publish to npm
-        run: npm publish --provenance --access public --tag latest
+        run: npm publish --access public --tag latest
 
   # Install the published package, to prove that the registry serves a working one.
   smoke:
