@@ -62,6 +62,10 @@ notes with their open questions. It ignores case and Vietnamese marks. A result 
 | `--no-verify`         | A command flag, as it is written.           |
 | `20261216`            | The runs and brainstorms of a day.          |
 
+When nothing matches a plain-word query exactly, search falls back to approximate matching for typing
+errors (one-letter edits or swapped adjacent letters) and marks the results as approximate. Queries
+with `"phrases"`, `-word`, or `--flag` stay exact and do not use the fallback.
+
 The search page shows the best match first, or the newest or oldest. It can show only titles, plans,
 reports, reviews, knowledge, or brainstorm notes.
 

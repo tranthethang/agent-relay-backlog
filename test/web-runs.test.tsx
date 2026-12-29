@@ -107,6 +107,7 @@ async function fakeFetch(url: string): Promise<Response> {
     results: [{ ...result, file: "10-plan/T1.md", snippet: `found ${searchParams.get("q")}` }],
     total: 60,
     counts: { title: 0, plan: 60, report: 0, review: 0, knowledge: 0, notes: 0 },
+    approximate: false,
   });
 }
 
@@ -506,6 +507,7 @@ describe("detail pages", () => {
             results: [],
             total: 0,
             counts: { title: 0, plan: 0, report: 0, review: 0, knowledge: 0, notes: 0 },
+            approximate: false,
           }),
         );
       }
@@ -535,9 +537,105 @@ describe("detail pages", () => {
         ],
         total: 1,
         counts: { title: 0, plan: 1, report: 0, review: 0, knowledge: 0, notes: 0 },
+        approximate: false,
       }),
     );
     await link("Plan of T1");
+  });
+
+  it("shows approximate message, marks matched words, and clears on exact results", async () => {
+    vi.stubGlobal("fetch", (url: string) => {
+      const { pathname, searchParams } = new URL(url, location.origin);
+      if (pathname === "/api/projects") {
+        const project = { id: "p", name: "p", path: "/p", exists: true, hasAgentRelay: true };
+        return Promise.resolve(Response.json({ projects: [project] }));
+      }
+      if (pathname.endsWith("/runs")) return Promise.resolve(Response.json({ runs, problems: [] }));
+      if (pathname.endsWith("/brainstorms")) {
+        return Promise.resolve(Response.json({ brainstorms: [], problems: [] }));
+      }
+      const q = searchParams.get("q");
+      const scope = searchParams.get("in");
+      if (q === "reveiw") {
+        const counts = { title: 0, plan: 1, report: 0, review: 0, knowledge: 0, notes: 0 };
+        if (scope === "review") {
+          return Promise.resolve(Response.json({ results: [], total: 0, counts, approximate: true }));
+        }
+        return Promise.resolve(
+          Response.json({
+            results: [
+              {
+                kind: "run",
+                name: summary("alpha").name,
+                title: "Review alpha",
+                scope: "plan",
+                file: "10-plan/T1.md",
+                snippet: "Check the review checklist.",
+                words: ["review"],
+              },
+            ],
+            total: 1,
+            counts,
+            approximate: true,
+          }),
+        );
+      }
+      return Promise.resolve(
+        Response.json({
+          results: [
+            {
+              kind: "run",
+              name: summary("alpha").name,
+              title: "Review alpha",
+              scope: "plan",
+              file: "10-plan/T1.md",
+              snippet: "Check the review checklist.",
+            },
+          ],
+          total: 1,
+          counts: { title: 0, plan: 1, report: 0, review: 0, knowledge: 0, notes: 0 },
+          approximate: false,
+        }),
+      );
+    });
+
+    history.replaceState(null, "", "/p/p/search?q=reveiw");
+    render(<App />);
+    await screen.findByText("No exact match for “reveiw”. These results have similar words.");
+    expect(screen.getByRole("status").textContent).toContain("approximate");
+    const approxMarks = [...document.querySelectorAll("main mark")].map((mark) => mark.textContent);
+    expect(approxMarks).toEqual(["Review", "review"]);
+
+    // Message stays when a scope filter leaves no result.
+    await user.click(screen.getByRole("button", { name: /^Reviews/ }));
+    await screen.findByText("No result in reviews.");
+    expect(
+      screen.getByText("No exact match for “reveiw”. These results have similar words."),
+    ).toBeTruthy();
+
+    // Replacing with an exact query removes the approximate message and marks the query.
+    await user.click(screen.getByRole("button", { name: "Show all results" }));
+    const input = screen.getByRole<HTMLInputElement>("textbox");
+    await user.clear(input);
+    await user.type(input, "review");
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("1 result"));
+    expect(screen.queryByText(/These results have similar words/)).toBeNull();
+    const exactMarks = [...document.querySelectorAll("main mark")].map((mark) => mark.textContent);
+    expect(exactMarks).toEqual(["Review", "review"]);
+
+    // Command palette shows "Similar words in files" for approximate and "In files" for exact.
+    await user.click(screen.getByRole("button", { name: "Search this project" }));
+    const combo = await screen.findByRole("combobox");
+    await user.type(combo, "reveiw");
+    await screen.findByText("Similar words in files");
+    const dialogMarks = [...document.querySelectorAll('[role="dialog"] mark')].map(
+      (mark) => mark.textContent,
+    );
+    expect(dialogMarks).toEqual(["review"]);
+    await user.clear(combo);
+    await user.type(combo, "review");
+    await screen.findByText("In files");
+    expect(screen.queryByText("Similar words in files")).toBeNull();
   });
 });
 

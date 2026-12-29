@@ -40,20 +40,30 @@ interface Props {
   onOpenChange: (open: boolean) => void;
 }
 
+const EMPTY_MATCHES = { results: [] as SearchResult[], approximate: false };
+
 /** Matches inside files. The last ones stay on screen until the next ones arrive. */
-function useFileMatches(projectId: string, query: string): SearchResult[] {
-  const [results, setResults] = useState<SearchResult[]>([]);
+function useFileMatches(
+  projectId: string,
+  query: string,
+): { results: SearchResult[]; approximate: boolean } {
+  const [matches, setMatches] = useState(EMPTY_MATCHES);
   useEffect(() => {
     if (query.length < 2) {
-      setResults([]);
+      setMatches(EMPTY_MATCHES);
       return;
     }
     let stale = false;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       request<SearchResponse>(searchPath(projectId, query), { signal: controller.signal }).then(
-        (data) => !stale && setResults(data.results.filter((result) => result.file)),
-        (error: Error) => !stale && error.name !== "AbortError" && setResults([]),
+        (data) =>
+          !stale &&
+          setMatches({
+            results: data.results.filter((result) => result.file),
+            approximate: data.approximate,
+          }),
+        (error: Error) => !stale && error.name !== "AbortError" && setMatches(EMPTY_MATCHES),
       );
     }, 150);
     return () => {
@@ -62,7 +72,7 @@ function useFileMatches(projectId: string, query: string): SearchResult[] {
       clearTimeout(timer);
     };
   }, [projectId, query]);
-  return results;
+  return matches;
 }
 
 function Palette({ project, projects, onOpenChange }: Props) {
@@ -76,7 +86,7 @@ function Palette({ project, projects, onOpenChange }: Props) {
   const list = useRef<HTMLDivElement>(null);
   // A new query starts at its best match.
   useEffect(() => void list.current?.scrollTo?.(0, 0), [query]);
-  const files = useFileMatches(project.id, query);
+  const { results: files, approximate } = useFileMatches(project.id, query);
 
   const go = (url: string) => {
     onOpenChange(false);
@@ -132,7 +142,7 @@ function Palette({ project, projects, onOpenChange }: Props) {
           </CommandGroup>
         )}
         {query && files.length > 0 && (
-          <CommandGroup heading="In files">
+          <CommandGroup heading={approximate ? "Similar words in files" : "In files"}>
             {files.slice(0, MATCHES).map((result) => (
               <CommandItem
                 key={`${result.name}/${result.file}`}
@@ -147,7 +157,10 @@ function Palette({ project, projects, onOpenChange }: Props) {
                     <span className="text-muted-foreground">, {fileLabel(result.file)}</span>
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    <Highlight text={plainSnippet(result.snippet)} query={query} />
+                    <Highlight
+                      text={plainSnippet(result.snippet)}
+                      query={result.words?.length ? result.words.join(" ") : query}
+                    />
                   </span>
                 </span>
               </CommandItem>

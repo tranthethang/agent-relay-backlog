@@ -95,12 +95,16 @@ function useTyped(
 function Results({ projectId, query, results }: { projectId: string; query: string; results: SearchResult[] }) {
   return groupBy(results, (result) => `${result.kind}/${result.name}`).map(([key, items]) => {
     const [first] = items as [SearchResult, ...SearchResult[]];
+    const titleWords = items.find((item) => item.scope === "title")?.words ?? first.words;
     return (
       <section key={key}>
         <div className="relative flex flex-wrap items-baseline justify-between gap-x-4 border-b py-2 hover:bg-accent">
           <h2 className="text-base font-semibold">
             <Link to={resultUrl(projectId, { ...first, file: "" })} className="after:absolute after:inset-0">
-              <Highlight text={readableName(first)} query={query} />
+              <Highlight
+                text={readableName(first)}
+                query={titleWords?.length ? titleWords.join(" ") : query}
+              />
             </Link>
           </h2>
           <span className="text-muted-foreground tabular-nums">
@@ -118,7 +122,10 @@ function Results({ projectId, query, results }: { projectId: string; query: stri
                 {fileLabel(result.file)}
               </Link>
               <p className="max-w-[85ch] leading-relaxed text-muted-foreground wrap-anywhere">
-                <Highlight text={plainSnippet(result.snippet)} query={query} />
+                <Highlight
+                  text={plainSnippet(result.snippet)}
+                  query={result.words?.length ? result.words.join(" ") : query}
+                />
               </p>
             </li>
           ))}
@@ -192,10 +199,20 @@ export function SearchPage({ projectId, projectName, version }: PageProps) {
         )}
       </div>
       <p role="status" className="sr-only">
-        {query && data && !loading && plural(total, "result")}
+        {query &&
+          data &&
+          !loading &&
+          (data.approximate
+            ? `${plural(total, "approximate result")}, no exact match`
+            : plural(total, "result"))}
       </p>
       {error && <Alert>{error}</Alert>}
       {query && (!data || (loading && results.length === 0)) && !error && <Status />}
+      {query && !loading && data && all > 0 && data.approximate && (
+        <p className="text-sm text-muted-foreground">
+          No exact match for “{query}”. These results have similar words.
+        </p>
+      )}
       {(!query || (!loading && data && all === 0)) && (
         <Empty className="py-16">
           <EmptyHeader>
