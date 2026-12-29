@@ -231,4 +231,107 @@ describe("search", () => {
     const sym = await find("=== alpha");
     expect(sym.results[0]?.snippet).toBe("alpha");
   });
+
+  it("falls back to approximate matches for typos and Vietnamese swaps", async () => {
+    const typoRun = "20261229-1798514000-typo-target";
+    const base = join(dir, ".agent-relay", typoRun);
+    await mkdir(join(base, "10-plan"), { recursive: true });
+    await mkdir(join(base, "90-distill", "knowledge"), { recursive: true });
+    await writeFile(join(base, "run.json"), '{"title":"Config review checklist"}');
+    await writeFile(
+      join(base, "10-plan", "overview.md"),
+      [
+        "# Config review checklist",
+        "",
+        `${"padding ".repeat(35)}Check the review config before release.`,
+        "",
+        "Cần kiểm tra toàn bộ cấu hình.",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(base, "10-plan", "T1.md"),
+      "Only review appears in this file.\n",
+    );
+    await writeFile(
+      join(base, "90-distill", "knowledge", "index.json"),
+      JSON.stringify({
+        items: [{ id: "01", type: "lesson", title: "Review note", file: "lesson_01.md" }],
+      }),
+    );
+    await writeFile(
+      join(base, "90-distill", "knowledge", "lesson_01.md"),
+      "Always review config changes.\n",
+    );
+    const idea = join(dir, ".agent-relay", "brainstorms", "20261229-config-review");
+    await mkdir(idea, { recursive: true });
+    await writeFile(join(idea, "notes.md"), "# Config review notes\n\nDiscuss config review.\n");
+
+    // Exact match stays exact with approximate: false and no words.
+    const exact = await find("review");
+    expect(exact.approximate).toBe(false);
+    expect(exact.results.length).toBeGreaterThan(0);
+    expect(exact.results.every((r) => r.words === undefined)).toBe(true);
+
+    // Scope filter with no exact match does not trigger fallback when another scope matched.
+    const scopedExact = await find("duong dan", { scope: "review" });
+    expect(scopedExact.results).toEqual([]);
+    expect(scopedExact.approximate).toBe(false);
+
+    // Swaps and 1-edit typos match review and config, with approximate: true and words.
+    for (const q of ["reveiw", "revew", "conifg"]) {
+      const res = await find(q);
+      expect(res.approximate).toBe(true);
+      expect(res.results.length).toBeGreaterThan(0);
+      expect(res.results[0]?.scope).toBe("title");
+      for (const r of res.results) {
+        expect(r.words?.length).toBeGreaterThan(0);
+      }
+    }
+
+    // Snippet centers around the matched word.
+    const longHit = (await find("reveiw")).results.find(
+      (r) => r.name === typoRun && r.file === "10-plan/overview.md",
+    );
+    expect(longHit?.snippet).toContain("review");
+    expect(longHit?.words).toContain("review");
+
+    // Knowledge, brainstorm, title counts and scope filter work for approximate results.
+    const multi = await find("reveiw");
+    expect(multi.counts.title).toBeGreaterThanOrEqual(2);
+    expect(multi.counts.knowledge).toBeGreaterThanOrEqual(1);
+    expect(multi.counts.notes).toBeGreaterThanOrEqual(1);
+    const knowledgeOnly = await find("reveiw", { scope: "knowledge" });
+    expect(knowledgeOnly.approximate).toBe(true);
+    expect(knowledgeOnly.results.every((r) => r.scope === "knowledge")).toBe(true);
+    expect(knowledgeOnly.counts).toEqual(multi.counts);
+
+    // Vietnamese swap: kime tra -> kiểm tra.
+    const vn = await find("kime tra");
+    expect(vn.approximate).toBe(true);
+    expect(vn.results[0]).toMatchObject({ name: typoRun, file: "10-plan/overview.md" });
+    expect(vn.results[0]?.words).toEqual(expect.arrayContaining(["kiem", "tra"]));
+
+    // Two-word query requires both words.
+    const both = await find("reveiw conifg");
+    expect(both.approximate).toBe(true);
+    expect(both.results.some((r) => r.file === "10-plan/T1.md")).toBe(false);
+    expect(both.results.some((r) => r.file === "10-plan/overview.md")).toBe(true);
+
+    // Quoted phrases, -word, and --flag do not trigger fallback.
+    for (const q of ['"reveiw"', "reveiw -plan", "--reveiw"]) {
+      const res = await find(q);
+      expect(res.results).toEqual([]);
+      expect(res.approximate).toBe(false);
+    }
+
+    // Words with digits do not match near numbers.
+    const digits = await find("20261299");
+    expect(digits.results).toEqual([]);
+    expect(digits.approximate).toBe(false);
+
+    // Query with no near word returns no result and approximate: false.
+    const none = await find("zzzzqqqq");
+    expect(none.results).toEqual([]);
+    expect(none.approximate).toBe(false);
+  });
 });

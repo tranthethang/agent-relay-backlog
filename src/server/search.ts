@@ -9,6 +9,7 @@ import {
   type SearchScope,
   type SearchSort,
 } from "../shared/types.ts";
+import { fuzzySearch } from "./fuzzy.ts";
 import { ProjectReader, type RunContent } from "./reader.ts";
 import { RegistryError, type Registry } from "./registry.ts";
 import type { ApiResult } from "./runs-api.ts";
@@ -20,10 +21,18 @@ const SNIPPET_LENGTH = 200;
 const PARALLEL = 16;
 
 /** A searchable section of a page. Each passage is one paragraph, list item, or JSON value. */
-interface Section {
+export interface Section {
   scope: SearchScope;
   file: string;
   passages: string[];
+}
+
+export interface SearchItem {
+  kind: SearchResult["kind"];
+  name: string;
+  title: string;
+  slug: string;
+  sections: Section[];
 }
 
 export interface SearchOptions {
@@ -32,7 +41,7 @@ export interface SearchOptions {
   limit?: number;
 }
 
-type Scored = SearchResult & { score: number };
+export type Scored = SearchResult & { score: number };
 
 const HEADING = /^\s{0,3}#{1,6}\s/;
 const BLOCK_START = /^\s*(?:[-*+]\s|\d+\.\s|\|)/;
@@ -165,7 +174,7 @@ const startsWord = (folded: string, term: string): boolean => {
  * Terms that are close together count more than terms spread over the file. A heading and the start
  * of a word also count.
  */
-function best(section: Section, query: Query): { score: number; snippet: string } | undefined {
+export function best(section: Section, query: Query): { score: number; snippet: string } | undefined {
   const folded = section.passages.map(fold);
   if (!holds(folded.join("\n"), query)) return undefined;
   let top = 0;
@@ -185,26 +194,26 @@ function best(section: Section, query: Query): { score: number; snippet: string 
   return { score, snippet: snippet(section.passages[top]!, query.terms) };
 }
 
-function searchItem(
-  kind: SearchResult["kind"],
-  item: RunContent | BrainstormDetail,
-  sections: Section[],
-  text: string,
-  query: Query,
-): Scored[] {
-  const base = { kind, name: item.name, title: item.title };
+function ownSections(title: string, sections: Section[]): Section[] {
+  const folded = fold(title);
+  return sections.map((section) => ({
+    ...section,
+    // A heading that only repeats the title is not another match.
+    passages: section.passages.filter(
+      (passage) => !(HEADING.test(passage) && fold(passage.replace(HEADING, "").trim()) === folded),
+    ),
+  }));
+}
+
+function searchItem(item: SearchItem, text: string, query: Query): Scored[] {
+  const base = { kind: item.kind, name: item.name, title: item.title };
   const results: Scored[] = [];
   // A title says what the whole run is about, so it comes before any file.
   if (matchesItem(item, text)) {
     results.push({ ...base, scope: "title", file: "", snippet: item.title, score: 10 });
   }
-  const title = fold(item.title);
-  for (const section of sections) {
-    // A heading that only repeats the title is not another match.
-    const own = section.passages.filter(
-      (passage) => !(HEADING.test(passage) && fold(passage.replace(HEADING, "").trim()) === title),
-    );
-    const match = best({ ...section, passages: own }, query);
+  for (const section of item.sections) {
+    const match = best(section, query);
     if (match) results.push({ ...base, scope: section.scope, file: section.file, ...match });
   }
   return results;
@@ -231,21 +240,44 @@ export async function search(
 ): Promise<SearchResponse> {
   const counts = Object.fromEntries(SEARCH_SCOPES.map((key) => [key, 0])) as Record<SearchScope, number>;
   const query = parseQuery(text);
-  if (query.terms.length === 0) return { results: [], total: 0, counts };
+  if (query.terms.length === 0) return { results: [], total: 0, counts, approximate: false };
 
   const [runNames, brainstormNames] = await Promise.all([
     reader.runNames(),
     reader.brainstormNames(),
   ]);
-  const inRuns = await mapSome(runNames, async (name) => {
+  const runs = await mapSome(runNames, async (name): Promise<SearchItem | undefined> => {
     const run = await reader.runContent(name);
-    return run ? searchItem("run", run, runSections(run), text, query) : [];
+    if (!run) return undefined;
+    return {
+      kind: "run",
+      name: run.name,
+      title: run.title,
+      slug: run.slug,
+      sections: ownSections(run.title, runSections(run)),
+    };
   });
-  const inBrainstorms = await mapSome(brainstormNames, async (name) => {
-    const item = await reader.brainstorm(name);
-    return item ? searchItem("brainstorm", item, brainstormSections(item), text, query) : [];
-  });
-  const all = [...inRuns, ...inBrainstorms].flat();
+  const brainstorms = await mapSome(
+    brainstormNames,
+    async (name): Promise<SearchItem | undefined> => {
+      const item = await reader.brainstorm(name);
+      if (!item) return undefined;
+      return {
+        kind: "brainstorm",
+        name: item.name,
+        title: item.title,
+        slug: item.slug,
+        sections: ownSections(item.title, brainstormSections(item)),
+      };
+    },
+  );
+  const items = [...runs, ...brainstorms].filter((item): item is SearchItem => item !== undefined);
+  let all = items.flatMap((item) => searchItem(item, text, query));
+  let approximate = false;
+  if (all.length === 0) {
+    all = fuzzySearch(items, text);
+    approximate = all.length > 0;
+  }
   // The counts are for every scope, so that the page can show what each filter gives.
   for (const result of all) counts[result.scope]++;
   const found = scope ? all.filter((result) => result.scope === scope) : all;
@@ -266,6 +298,7 @@ export async function search(
     results: found.slice(0, limit).map(({ score: _score, ...result }) => result),
     total: found.length,
     counts,
+    approximate,
   };
 }
 

@@ -6,6 +6,7 @@ A read-only web viewer for `.agent-relay` data. The command is `atry-backlog`.
 
 - `src/cli.ts`: flags and the browser opener.
 - `src/server/`: `node:http` server, project registry, reader, search, and file watching.
+- `src/server/fuzzy.ts`: MiniSearch fallback for typing errors in search.
 - `src/server/timing.ts`: the timing of a run, from its `events.jsonl`.
 - `src/server/stats.ts`: the totals over the runs of a project.
 - `src/shared/types.ts`: API response types, used by the server and the web app.

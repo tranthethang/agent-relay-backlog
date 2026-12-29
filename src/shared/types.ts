@@ -250,6 +250,8 @@ export interface SearchResult {
   /** Path inside the run or brainstorm, or "" for a match in the title, slug, or name. */
   file: string;
   snippet: string;
+  /** Folded words that matched, only in an approximate result. */
+  words?: string[];
 }
 
 export interface SearchResponse {
@@ -258,4 +260,6 @@ export interface SearchResponse {
   total: number;
   /** The number of results in each scope. */
   counts: Record<SearchScope, number>;
+  /** True when the results come from the approximate fallback. */
+  approximate: boolean;
 }
