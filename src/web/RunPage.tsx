@@ -601,7 +601,7 @@ export function RunPage(props: PageProps & { name: string }) {
               <h2 className="mb-2 text-xl font-bold">Knowledge</h2>
               <div className="border-t">
                 {knowledge.map((item, index) => (
-                  <Knowledge key={index} item={item} reveal={reveal} />
+                  <Knowledge key={item.file || index} item={item} reveal={reveal} />
                 ))}
               </div>
             </section>

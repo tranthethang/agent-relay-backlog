@@ -357,6 +357,19 @@ describe("detail pages", () => {
     }
   });
 
+  it("keeps the same item open when a reload removes the one before it", async () => {
+    knowledge = [item("one", "body one"), item("two", "body two"), item("three", "body three")];
+    openRun();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: /About two/ }));
+    await screen.findByText("body two");
+    knowledge = knowledge.slice(1);
+    await changed();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /About one/ })).toBeNull());
+    expect(screen.getByText("body two")).toBeTruthy();
+    expect(screen.queryByText("body three")).toBeNull();
+  });
+
   it("lists an item without a valid file, but gives it no address", async () => {
     knowledge = [{ ...item("lost", ""), file: "" }];
     openRun();
