@@ -77,13 +77,40 @@ Without `--port`, the CLI binds to port `4747`, or the next free port up to `476
 | `--help`     | Print help text.                         |
 | `--version`  | Print the package version.               |
 
+### Background service (macOS and Linux)
+
+Run `atry-backlog` in the background and start it automatically at login. Install the package globally first — `service install` rejects ephemeral `npx` cache paths:
+
+```sh
+npm install -g @tranthethang/agent-relay-backlog
+atry-backlog service install
+```
+
+Available service commands:
+
+| Command | Action |
+| ------- | ------ |
+| `atry-backlog service install [--port <n>]` | Write the user service file and start it (default port `4747`). |
+| `atry-backlog service uninstall` | Stop and remove the service file. Keeps `~/.agent-relay/projects.json`. |
+| `atry-backlog service start` | Start the installed service. |
+| `atry-backlog service stop` | Stop the running service. |
+| `atry-backlog service restart` | Restart the service. |
+| `atry-backlog service status` | Show installed/running state, PID, URL, service file, and log location. |
+
+Platform files and logs:
+
+- **macOS (`launchd`):** LaunchAgent at `~/Library/LaunchAgents/io.agent-relay.backlog.plist`; stdout and stderr log to `~/.agent-relay/backlog.log`.
+- **Linux (`systemd --user`):** Unit file at `~/.config/systemd/user/atry-backlog.service`; view logs with `journalctl --user -u atry-backlog`.
+
+If you upgrade Node.js and the Node binary path changes (for example via `nvm`, `fnm`, or Homebrew), re-run `atry-backlog service install` to update the service file with the new path.
+
 ### Manage projects
 
 Open the project menu in the header. Select **Add project**, then enter a name and the absolute path to a project directory.
 
 Use the same menu to switch projects or select **Edit project**. Each project loads at `/p/<id>`, so you can view two projects side by side in separate tabs. Select **Remove from list** to unregister a project without deleting any file on disk.
 
-The viewer stores your project list in `~/.agent-relay/projects.json`. That is the only file it writes. If that file cannot be read, the viewer reports the error and refuses to overwrite it.
+The viewer stores your project list in `~/.agent-relay/projects.json`. That is the only file the web server writes. If that file cannot be read, the viewer reports the error and refuses to overwrite it.
 
 ### Inspect runs, timelines, and knowledge
 
