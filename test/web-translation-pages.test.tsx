@@ -7,6 +7,7 @@ import type { Review, RunDetail, StageTiming } from "../src/shared/types.ts";
 import "./web-dom.ts";
 import { App } from "../src/web/App.tsx";
 import { isStageCompleted, STAGES } from "../src/web/relay.tsx";
+import { keyOf, readEntries } from "../src/web/translation/cache.ts";
 import { translation } from "../src/web/translation/engine.ts";
 
 const NAME = "20260101-1767225600-alpha";
@@ -195,6 +196,33 @@ describe("run page", () => {
       await screen.findByText(`vi:${text}`);
     }
     expect(screen.queryByText(LABEL)).toBeNull();
+  });
+
+  it("keeps the knowledge of an open run in the original", async () => {
+    run.lifecycle = "reviewing";
+    run.stage = "self-review";
+    run.timing.stages = STAGES.map((name) => stage(name, "d"));
+    run.knowledge = [
+      {
+        id: "01", type: "gotcha", slug: "one", title: "One", file: "gotcha_01_one.md",
+        scope: [], origin: "", evidence: [], markdown: "known thing",
+      },
+    ];
+    await openRun("#90-distill/knowledge/gotcha_01_one.md");
+    await screen.findByText("vi:overview text");
+    await settle();
+    expect(screen.getByText("known thing")).toBeTruthy();
+    expect(screen.getAllByText(LABEL)).toHaveLength(1);
+    expect(sent).not.toContain("known thing");
+  });
+
+  it("records the project of the page in the cache", async () => {
+    run.lifecycle = "closed";
+    await openRun();
+    await screen.findByText("vi:overview text");
+    await settle();
+    const key = await keyOf("en-vi", "overview text");
+    expect((await readEntries([key])).get(key)?.projects).toEqual(["p"]);
   });
 
   it("sends nothing from closed parts until the user opens them", async () => {

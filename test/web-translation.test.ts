@@ -151,6 +151,8 @@ describe("start", () => {
     const translation = await reload();
     const started = translation.turnOn();
     translation.turnOff();
+    // This cancels the download in Chrome.
+    expect(create.mock.calls[0]![0].signal!.aborted).toBe(true);
     arrive();
     await started;
     expect(translation.getState()).toEqual({ status: "off" });
