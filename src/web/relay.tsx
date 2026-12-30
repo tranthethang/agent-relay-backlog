@@ -19,6 +19,10 @@ export const isIdle = (
 ): boolean =>
   isActive(run) && Boolean(run.timing.last) && now - Date.parse(run.timing.last!) > IDLE_MS;
 
+/** A closed or abandoned run. An unknown run is neither finished nor active. */
+export const isFinished = (run: Pick<RunSummary, "lifecycle">): boolean =>
+  FINISHED.has(run.lifecycle);
+
 type LegRun = Pick<RunSummary, "lifecycle" | "stage" | "rounds">;
 
 export const roundsOf = (run: Pick<RunSummary, "rounds">, stage: string): number =>
@@ -41,6 +45,18 @@ export function legs(run: LegRun): LegState[] {
     if (run.lifecycle === "abandoned") return "stopped";
     return isActive(run) && index === at ? "current" : "done";
   });
+}
+
+/**
+ * Text that no agent changes now can be translated. A stage that starts again is not completed.
+ * With stage events, legs() does not help: it shows a completed stage as "current".
+ */
+export function isStageCompleted(run: LegRun & { timing: Pick<RunTiming, "stages"> }, stage: Stage) {
+  if (isFinished(run)) return true;
+  const timed = run.timing.stages.filter((item) => item.spans.length > 0);
+  if (timed.length === 0) return legs(run)[STAGES.indexOf(stage)] === "done";
+  const last = timed.find((item) => item.stage === stage)?.spans.at(-1);
+  return last !== undefined && last.end !== null;
 }
 
 export const LEG_COLOR: Record<LegState, string> = {
