@@ -13,6 +13,9 @@ A read-only web viewer for `.agent-relay` data. The command is `atry-backlog`.
 - `src/shared/types.ts`: API response types, used by the server and the web app.
 - `src/shared/query.ts`: the search language, used by the server and the web app.
 - `src/web/`: React app, built with Vite (`vite.config.ts`). It uses Tailwind and shadcn/ui.
+- `src/web/translation/`: translation with the Translator API of Chrome. `engine.ts` holds the state
+  and the queue, `cache.ts` the IndexedDB cache, and `rehype.ts` the Markdown plugin.
+- `src/web/TranslationMenu.tsx`: the translation menu in the header.
 - `src/web/components/ui/`: shadcn/ui components on Base UI (`components.json`).
 - `src/web/styles.css`: the colors, as tokens for the light and dark themes.
 - `test/`: Vitest tests. Fixtures are in `test/fixtures/agent-relay/`.
@@ -42,6 +45,12 @@ node scripts/smoke.mjs # after a build
 - Do not call `atry` from the app. Read the files.
 - Listen on `127.0.0.1` only.
 - Do not enable raw HTML in Markdown.
+- Show a translation as a text node only, never as Markdown or HTML.
+- Translate the content of a stage only when `isStageCompleted` in `src/web/relay.tsx` allows it.
+- Keep translations in the browser only. The server has no part in them.
+- While translation is off, do not download, translate, or write to the cache. Only
+  `Clear translations` changes the cache then.
+- Call `Translator.create()` in the click event, before any `await`. Chrome needs a user action.
 - Take a project id and a run or brainstorm name from the browser, never a file path to read.
 - Read project files through `src/server/reader.ts`, which keeps every path inside `.agent-relay`.
 - Parse run data leniently. Ignore unknown keys, and report an unreadable file with its reason.
