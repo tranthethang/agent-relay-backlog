@@ -25,6 +25,7 @@ import type { ProjectStatus } from "../shared/types.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { Link, navigate } from "./router.tsx";
 import { useTheme, type Theme } from "./theme.ts";
+import { TranslationMenu } from "./TranslationMenu.tsx";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -181,6 +182,7 @@ export function Header({ section, ...props }: ProjectMenuProps & { section?: str
               </kbd>
             </Button>
           )}
+          <TranslationMenu />
           <ThemeMenu />
         </div>
       </div>
