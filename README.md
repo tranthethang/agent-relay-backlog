@@ -165,7 +165,7 @@ The **Stats** page aggregates one project's runs:
 
 Translation is off by default. It needs desktop Chrome 138 or newer, because it uses the Translator API built into Chrome. The menu does not appear in a browser that cannot translate English to Vietnamese.
 
-Select the language icon in the header, then **Vietnamese**. The first time, Chrome downloads a language pack. The download can take some seconds to start and some minutes to finish, and the header shows its progress. The original text appears first, and each paragraph changes when its translation is ready. Select **Original** to go back.
+Select the language icon in the header, then **Vietnamese**. The first time, Chrome downloads a language pack. The download can take some seconds to start and some minutes to finish, and the header shows a busy sign, then the progress. The original text appears first, and each paragraph changes when its translation is ready. Select **Original** to go back.
 
 The viewer translates only text that no agent is still changing:
 

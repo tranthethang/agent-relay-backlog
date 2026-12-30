@@ -1,4 +1,4 @@
-import { LanguagesIcon, Trash2Icon } from "lucide-react";
+import { LanguagesIcon, LoaderCircleIcon, Trash2Icon } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,14 +40,25 @@ export function TranslationMenu() {
   if (state.status === "unsupported") return null;
   const failed = state.status === "failed";
   const progress = state.status === "downloading" ? state.progress : null;
+  const starting = state.status === "downloading" && progress === null;
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={<Button variant="ghost" size={progress === null ? "icon" : "default"} />}
           aria-label={`Translation: ${stateName(state)}`}
+          className="relative"
         >
           <LanguagesIcon className={state.status === "on" ? "text-primary" : undefined} />
+          {/* Chrome can report nothing for many seconds. The delay hides the sign in a fast start. */}
+          {starting && (
+            <span
+              data-testid="translation-busy"
+              className="absolute right-0 bottom-0 animate-in fill-mode-backwards delay-200 fade-in-0"
+            >
+              <LoaderCircleIcon className="size-3 animate-spin text-primary" />
+            </span>
+          )}
           {progress !== null && <span className="text-xs tabular-nums">{percent(progress)}</span>}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">

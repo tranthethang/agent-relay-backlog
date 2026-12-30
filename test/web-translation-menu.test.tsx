@@ -71,12 +71,15 @@ it("starts with the original and downloads after a click", async () => {
   await user.click(button("Translation: Original")!);
   expect((await item("Original")).getAttribute("aria-checked")).toBe("true");
   expect(create).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("translation-busy")).toBeNull();
 
   await user.click(await item("Vietnamese"));
   expect(create).toHaveBeenCalledTimes(1);
+  expect(button("Translation: Starting")!.contains(screen.getByTestId("translation-busy"))).toBe(true);
   act(() => report(0.456));
   const trigger = await waitFor(() => button("Translation: Downloading, 45%")!);
   expect(trigger.textContent).toBe("45%");
+  expect(screen.queryByTestId("translation-busy")).toBeNull();
   expect(screen.getByRole("status").textContent).toBe("Language pack: 25% downloaded.");
   await act(async () => finish());
   expect(button("Translation: Vietnamese")).toBeTruthy();
