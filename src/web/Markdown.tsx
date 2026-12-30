@@ -1,7 +1,12 @@
 /** Markdown from project files. It is untrusted: no raw HTML, and nothing loads by itself. */
-import { memo } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { translation } from "./translation/engine.ts";
+import { rehypeTranslate } from "./translation/rehype.ts";
+
+/** The id of the project on the page. The translation cache records it. */
+export const TranslationProject = createContext("");
 
 const isExternal = (url: string | undefined): boolean => /^(https?|mailto):/i.test(url ?? "");
 
@@ -27,12 +32,58 @@ const components: Components = {
   h5: "h6",
 };
 
-export const Markdown = memo(function Markdown({ children }: { children: string }) {
+interface MarkdownProps {
+  children: string;
+  /** "waiting" is text that can still change. Without a value, the text is never translated. */
+  translate?: "ready" | "waiting";
+}
+
+export const Markdown = memo(function Markdown({ children, translate }: MarkdownProps) {
+  const project = useContext(TranslationProject);
+  const on = useSyncExternalStore(
+    translation.subscribe,
+    () => translate !== undefined && translation.getState().status === "on",
+  );
+  const active = on && translate === "ready";
+  const units = useRef<string[]>([]);
+  // The number of translated units. Draw again only when a unit of this text changes.
+  useSyncExternalStore(translation.subscribe, () =>
+    active ? units.current.filter((unit) => translation.get(unit) !== undefined).length : 0,
+  );
+  useEffect(() => {
+    if (active) return translation.request(project, units.current);
+  }, [active, project, children]);
+
   return (
-    <div className="markdown">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {children}
-      </ReactMarkdown>
-    </div>
+    <>
+      {on && !active && (
+        <p className="mb-3 text-xs text-muted-foreground">
+          Translated when the stage is completed
+        </p>
+      )}
+      <div className="markdown">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          rehypePlugins={
+            active
+              ? [
+                  [
+                    rehypeTranslate,
+                    {
+                      get: translation.get,
+                      onUnits: (found: string[]) => {
+                        units.current = found;
+                      },
+                    },
+                  ],
+                ]
+              : undefined
+          }
+          components={components}
+        >
+          {children}
+        </ReactMarkdown>
+      </div>
+    </>
   );
 });

@@ -122,14 +122,21 @@ function useHeadings(notes: string | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<Heading[]>([]);
   useEffect(() => {
-    const found = ref.current?.querySelectorAll<HTMLElement>(".markdown :is(h2, h3)") ?? [];
-    setHeadings(
-      [...found].map((element) => ({
-        element,
-        text: element.textContent ?? "",
-        level: Number(element.tagName[1]),
-      })),
-    );
+    const root = ref.current;
+    if (!root) return;
+    const read = () =>
+      setHeadings(
+        [...root.querySelectorAll<HTMLElement>(".markdown :is(h2, h3)")].map((element) => ({
+          element,
+          text: element.textContent ?? "",
+          level: Number(element.tagName[1]),
+        })),
+      );
+    read();
+    // A translation changes the text of a heading later, and can replace its element.
+    const observer = new MutationObserver(read);
+    observer.observe(root, { childList: true, characterData: true, subtree: true });
+    return () => observer.disconnect();
   }, [notes]);
   return { ref, headings };
 }
@@ -188,7 +195,9 @@ export function BrainstormPage(props: PageProps & { name: string }) {
           )}
           <div id="notes.md" ref={ref}>
             <h2 className="sr-only">Notes</h2>
-            <Markdown>{withoutTitle(brainstorm.notes, brainstorm.title, readableTitle(brainstorm))}</Markdown>
+            <Markdown translate="ready">
+              {withoutTitle(brainstorm.notes, brainstorm.title, readableTitle(brainstorm))}
+            </Markdown>
           </div>
         </div>
       </div>

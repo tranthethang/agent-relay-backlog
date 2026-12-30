@@ -36,7 +36,9 @@ import { useData, useTitle, type PageProps } from "./data.ts";
 import { Markdown } from "./Markdown.tsx";
 import {
   isActive,
+  isFinished,
   isIdle,
+  isStageCompleted,
   Leg,
   legs,
   Rounds,
@@ -101,6 +103,11 @@ function reviewText(run: RunDetail, ...reviews: Review[]): string {
 function testsFailed(result: ReviewTests | undefined): boolean {
   return typeof result === "object" && result.exit !== 0;
 }
+
+type Translate = "ready" | "waiting";
+
+const translateStage = (run: RunDetail, stage: Stage): Translate =>
+  isStageCompleted(run, stage) ? "ready" : "waiting";
 
 /** What a leg of the relay gave, and the section that shows it. */
 function legSummary(
@@ -249,10 +256,13 @@ interface TaskProps {
   /** The run still needs work. */
   active: boolean;
   only: boolean;
+  translatePlan: Translate;
+  translateReport: Translate;
   reveal?: Reveal;
 }
 
-function Task({ task, timing, active, only, reveal }: TaskProps) {
+function Task(props: TaskProps) {
+  const { task, timing, active, only, translatePlan, translateReport, reveal } = props;
   // Show the work in hand. Keep the rest short.
   const [open, setOpen] = useState(only || task.status === "in-progress");
   const [tab, setTab] = useState(task.report && task.status === "done" ? "report" : "plan");
@@ -310,7 +320,9 @@ function Task({ task, timing, active, only, reveal }: TaskProps) {
           </div>
           <TabsContent value="plan" className="grid gap-6">
             {task.plan ? (
-              <Markdown>{withoutTitle(task.plan, title, task.title)}</Markdown>
+              <Markdown translate={translatePlan}>
+                {withoutTitle(task.plan, title, task.title)}
+              </Markdown>
             ) : (
               <p className="text-muted-foreground">No plan for this task.</p>
             )}
@@ -319,7 +331,9 @@ function Task({ task, timing, active, only, reveal }: TaskProps) {
           </TabsContent>
           <TabsContent value="report">
             {task.report ? (
-              <Markdown>{withoutTitle(task.report, title, task.title)}</Markdown>
+              <Markdown translate={translateReport}>
+                {withoutTitle(task.report, title, task.title)}
+              </Markdown>
             ) : (
               <p className="text-muted-foreground">
                 No report yet. The agent writes it when the task is done.
@@ -399,11 +413,13 @@ function ReviewSection({
   review,
   summary,
   tests,
+  translate,
   reveal,
 }: {
   review: Review;
   summary: string;
   tests?: ReviewTests;
+  translate: Translate;
   reveal?: Reveal;
 }) {
   const id = reviewId(review);
@@ -456,7 +472,9 @@ function ReviewSection({
             Review notes
           </CollapsibleTrigger>
           <CollapsibleContent className="pt-3">
-            <Markdown>{withoutTitle(review.markdown, "self", "cross", reviewName(review))}</Markdown>
+            <Markdown translate={translate}>
+              {withoutTitle(review.markdown, "self", "cross", reviewName(review))}
+            </Markdown>
           </CollapsibleContent>
         </Collapsible>
       )}
@@ -464,7 +482,15 @@ function ReviewSection({
   );
 }
 
-function Knowledge({ item, reveal }: { item: KnowledgeItem; reveal?: Reveal }) {
+function Knowledge({
+  item,
+  translate,
+  reveal,
+}: {
+  item: KnowledgeItem;
+  translate: Translate;
+  reveal?: Reveal;
+}) {
   // An item without a valid file has no address.
   const id = item.file ? knowledgeId(item) : undefined;
   const [open, setOpen] = useState(false);
@@ -499,7 +525,7 @@ function Knowledge({ item, reveal }: { item: KnowledgeItem; reveal?: Reveal }) {
       </h3>
       <CollapsibleContent className="grid gap-6 pt-1 pb-8 sm:pl-7">
         {item.markdown ? (
-          <Markdown>{withoutTitle(item.markdown, item.title)}</Markdown>
+          <Markdown translate={translate}>{withoutTitle(item.markdown, item.title)}</Markdown>
         ) : (
           <p className="text-muted-foreground">No text for this item.</p>
         )}
@@ -695,7 +721,9 @@ export function RunPage(props: PageProps & { name: string }) {
           <section id={OVERVIEW}>
             <h2 className="mb-4 text-xl font-bold">Plan</h2>
             {run.overview ? (
-              <Markdown>{withoutTitle(run.overview, "Overview", "Plan", run.title)}</Markdown>
+              <Markdown translate={translateStage(run, "plan")}>
+                {withoutTitle(run.overview, "Overview", "Plan", run.title)}
+              </Markdown>
             ) : (
               <p className="text-muted-foreground">No plan yet.</p>
             )}
@@ -726,6 +754,8 @@ export function RunPage(props: PageProps & { name: string }) {
                     timing={run.timing.tasks.find((item) => item.id === task.id)}
                     active={live}
                     only={planTasks.length === 1}
+                    translatePlan={translateStage(run, "plan")}
+                    translateReport={translateStage(run, "implement")}
                     reveal={reveal}
                   />
                 ))}
@@ -741,6 +771,7 @@ export function RunPage(props: PageProps & { name: string }) {
                 review={review}
                 summary={reviewText(run, review)}
                 tests={tests[reviewRef(review)]}
+                translate={translateStage(run, review.kind === "self" ? "self-review" : "cross-review")}
                 reveal={reveal}
               />
             ))}
@@ -750,7 +781,12 @@ export function RunPage(props: PageProps & { name: string }) {
               <h2 className="mb-2 text-xl font-bold">Knowledge</h2>
               <div className="border-t">
                 {knowledge.map((item, index) => (
-                  <Knowledge key={item.file || index} item={item} reveal={reveal} />
+                  <Knowledge
+                    key={item.file || index}
+                    item={item}
+                    translate={isFinished(run) ? "ready" : "waiting"}
+                    reveal={reveal}
+                  />
                 ))}
               </div>
             </section>

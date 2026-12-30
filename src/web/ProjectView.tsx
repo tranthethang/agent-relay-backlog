@@ -3,6 +3,7 @@ import type { ProjectStatus } from "../shared/types.ts";
 import { BrainstormList, BrainstormPage } from "./Brainstorms.tsx";
 import { Alert, Copyable } from "./common.tsx";
 import { DataCache, useChanges, useTitle } from "./data.ts";
+import { TranslationProject } from "./Markdown.tsx";
 import { RunPage } from "./RunPage.tsx";
 import { RunTable } from "./RunTable.tsx";
 import { useUrl } from "./router.tsx";
@@ -33,7 +34,9 @@ export function ProjectView({
   if (!project.exists) return <MissingProject project={project} />;
   return (
     <DataCache value={cache}>
-      <ProjectPages project={project} onClosed={onClosed} />
+      <TranslationProject value={project.id}>
+        <ProjectPages project={project} onClosed={onClosed} />
+      </TranslationProject>
     </DataCache>
   );
 }

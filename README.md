@@ -17,6 +17,7 @@ Raw `.agent-relay` folders split one run across JSON files, Markdown plans, task
 - **Run views.** Follow the relay track, stage and task timings, timeline bars, dependency graphs, and distilled knowledge.
 - **Full-text search.** Search across titles, slugs, plans, task reports, review findings, knowledge items, and brainstorm notes.
 - **Project stats.** Review stage time, calendar time, medians, p90 values, long tasks, monthly volume, and review findings.
+- **Vietnamese translation.** Read plans, reports, reviews, knowledge, and brainstorm notes in Vietnamese. Desktop Chrome translates them on your computer.
 - **Strict read-only access.** The server never edits a registered project and never calls the `atry` CLI.
 
 ### Who it is for
@@ -160,6 +161,22 @@ The **Stats** page aggregates one project's runs:
 - **Long tasks:** tasks over 60 minutes, sorted longest first, with links back to each task.
 - **Volume and reviews:** runs per month and review findings grouped by severity, showing how many were open when each review round recorded them (each round counts by itself).
 
+### Translate to Vietnamese
+
+Translation is off by default. It needs desktop Chrome 138 or newer, because it uses the Translator API built into Chrome. The menu does not appear in a browser that cannot translate English to Vietnamese.
+
+Select the language icon in the header, then **Vietnamese**. The first time, Chrome downloads a language pack. The download can take some seconds to start and some minutes to finish, and the header shows a busy sign, then the progress. The original text appears first, and each paragraph changes when its translation is ready. Select **Original** to go back.
+
+The viewer translates only text that no agent is still changing:
+
+- **Runs in progress:** the content of completed stages. The other stages keep the original text and show **Translated when the stage is completed**. A stage that starts again returns to the original text until it completes.
+- **Closed and abandoned runs:** all plans, reports, review notes, and knowledge.
+- **Brainstorm notes:** always.
+
+Code stays as it is. A paragraph that Chrome cannot translate without losing a code name or link also keeps the original text.
+
+Chrome translates on your computer, so the text does not leave it. The viewer keeps the translations in the browser (IndexedDB) and writes no file. This cache belongs to one Chrome profile and one port, so a different port starts with an empty cache. Select **Clear translations** in the same menu to delete it.
+
 ### Keyboard shortcuts
 
 | Key              | Action                                                   |
@@ -201,6 +218,7 @@ Keep bundled libraries in `devDependencies`. Follow the security and color token
 | Browser does not open | Copy the printed `http://127.0.0.1:<port>/` URL into your browser, or run with `--no-open`. |
 | `~/.agent-relay/projects.json` fails to load | Check the file for invalid JSON or permissions. The viewer leaves it untouched until you fix or replace it. |
 | A run shows no times | Confirm the run folder contains a readable `events.jsonl`. |
+| The header has no translation menu | Use desktop Chrome 138 or newer, and open the `http://127.0.0.1:<port>/` URL. |
 | A file is missing from a run | Check if the file exceeds the 2 MB limit or has an unreadable format. |
 | A project directory is moved or deleted | When the live event stream closes, the open page reloads the project list and shows **The directory does not exist** without a page refresh. Edit or remove the project from the header menu, or reload after restoring the directory. |
 
@@ -210,6 +228,7 @@ Keep bundled libraries in `devDependencies`. Follow the security and color token
 - Local only. It listens on `127.0.0.1` and rejects requests for other hosts.
 - Times measure elapsed wall time, not active working time, so pauses count.
 - One project shows at a time, with no cross-project view.
+- Translation goes from English to Vietnamese only, and covers Markdown content only. Titles, task names, findings, open questions, and the interface keep their original text. Search uses the original text.
 - Files larger than 2 MB are skipped. Search returns at most 500 results.
 
 ## License
